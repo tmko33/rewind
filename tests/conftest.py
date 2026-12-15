@@ -10,6 +10,8 @@ from sqlalchemy.orm import Session, sessionmaker
 os.environ["REWIND_USER"] = "test"
 os.environ["REWIND_TIMEZONE"] = "UTC"
 os.environ["DATABASE_URL"] = "sqlite+pysqlite:///:memory:"
+os.environ["BASIC_AUTH_USERNAME"] = ""
+os.environ["BASIC_AUTH_PASSWORD"] = ""
 
 import app.models  # noqa: E402, F401
 from app.db import Base  # noqa: E402

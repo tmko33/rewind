@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import Settings
-from app.models import AlbumCover, Artist, Scrobble
+from app.models import AlbumCover, Artist, MediaBlob, Scrobble
 from app.services.enrich import match_key, name_variants, select_artist_candidates
 from app.services.ingest import album_key, artist_key, ensure_utc, track_key
 from app.sources.listenbrainz import parse_listen
@@ -28,6 +28,13 @@ _IMAGE_EXTENSIONS = {
     "image/png": ".png",
     "image/webp": ".webp",
     "image/gif": ".gif",
+}
+_CONTENT_TYPES = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
 }
 
 
@@ -201,6 +208,64 @@ class AlbumCoverResult:
     skipped_cached: int = 0
     missing: int = 0
     failed: int = 0
+
+
+@dataclass(slots=True)
+class MediaBlobSyncResult:
+    uploaded: int = 0
+    unchanged: int = 0
+    missing_files: int = 0
+
+
+def sync_media_blobs(session: Session, images_dir: Path) -> MediaBlobSyncResult:
+    """Copy locally cached artwork referenced by the DB into ``media_blobs``.
+
+    Ephemeral hosts (Render free, containers without volumes) lose ``data/images`` on
+    every deploy or restart, so images are also stored in Postgres and served from
+    there when the local file is missing. Idempotent: unchanged files are skipped.
+    """
+    result = MediaBlobSyncResult()
+    artist_paths = session.scalars(
+        select(Artist.image_path).where(Artist.image_path.is_not(None))
+    ).all()
+    cover_paths = session.scalars(
+        select(AlbumCover.cover_path).where(AlbumCover.cover_path.is_not(None))
+    ).all()
+    paths = sorted({str(path).replace("\\", "/") for path in (*artist_paths, *cover_paths) if path})
+    if not paths:
+        return result
+
+    existing = dict(
+        session.execute(
+            select(MediaBlob.path, MediaBlob.size_bytes).where(MediaBlob.path.in_(paths))
+        ).all()
+    )
+    for relative in paths:
+        local_path = images_dir / relative
+        if not local_path.is_file():
+            if relative not in existing:
+                result.missing_files += 1
+            continue
+        content_type = _CONTENT_TYPES.get(local_path.suffix.lower())
+        if content_type is None:
+            continue
+        size = local_path.stat().st_size
+        if existing.get(relative) == size:
+            result.unchanged += 1
+            continue
+        data = local_path.read_bytes()
+        blob = session.get(MediaBlob, relative)
+        if blob is None:
+            session.add(
+                MediaBlob(path=relative, content_type=content_type, size_bytes=len(data), data=data)
+            )
+        else:
+            blob.content_type = content_type
+            blob.size_bytes = len(data)
+            blob.data = data
+        result.uploaded += 1
+    session.commit()
+    return result
 
 
 def backfill_album_metadata_from_zip(session: Session, zip_path: Path) -> int:

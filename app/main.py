@@ -7,6 +7,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app import __version__
 from app.config import get_settings
+from app.web.auth import BasicAuthMiddleware
 from app.web.routes import router
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
@@ -22,8 +23,8 @@ def create_app() -> FastAPI:
         description="A self-hosted, open-source listening history dashboard.",
     )
     application.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
-    # Locally cached artist photos and album covers (downloaded by `rewind images`).
-    application.mount("/media", StaticFiles(directory=settings.images_dir), name="media")
+    # /media is a route in the router: local cache first, then media_blobs in Postgres.
+    application.add_middleware(BasicAuthMiddleware)
     application.include_router(router)
     return application
 

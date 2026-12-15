@@ -31,11 +31,13 @@ Rewind reads recent listens without a token for public ListenBrainz profiles. On
 - Year dashboard: totals, top artists/albums/tracks, monthly chart, genre map, streaks, sessions, new-artist discoveries, artist of the month, and superlatives.
 - **Listening clock**: clear hourly bar chart plus a weekday breakdown, with a plain-language peak sentence ("You press play most on Sat around 20:00").
 - **Persona 3 Reload-inspired interface**: cobalt/cyan palette, angular cut panels, condensed italic display type, the key art as hero, and playfully skewed accents. No blurry gradient soup.
-- **Artist photos and album covers**: fetched once by `rewind images` and cached locally in `data/images/` (served from `/media`). Top artists get Deezer photos; album covers come from the Cover Art Archive (using ListenBrainz `caa_id` metadata), falling back to Deezer and iTunes. Missing artwork gracefully falls back to angular initial/note tiles.
+- **Artist photos and album covers**: fetched once by `rewind images` and cached locally in `data/images/` (served from `/media`). Top artists get Deezer photos; album covers come from the Cover Art Archive (using ListenBrainz `caa_id` metadata), falling back to Deezer and iTunes. Artwork is also mirrored into the `media_blobs` table in Postgres, so ephemeral hosts like Render keep serving images after deploys and restarts. Missing artwork gracefully falls back to angular initial/note tiles.
 - MusicBrainz enrichment: genres for the top 150 artists overall **plus the top 20 of each year**, with name-variant matching (e.g. `東京酒吐座(Tokyo Shoegazer)` → `Tokyo Shoegazer`). When MusicBrainz has no genres/tags for an artist, an iTunes album-genre fallback fills the tag.
 - **Exact durations at scale:** ListenBrainz listen metadata first, then MusicBrainz for the top 300 tracks (1 req/s), then Deezer (album tracklist first, strict track search as fallback) and iTunes Search with strict artist/title matching. `rewind enrich --all-durations` backfills every unresolved track in resumable batches. Anything still unresolved is estimated from the artist's median exact duration (or 3:30 if the artist has none) and clearly labelled; the dashboard shows **“exact for X% of scrobbles”**.
 - Share cards rendered to PNG with Playwright using the installed **Microsoft Edge** (`channel="msedge"`): 1080×1920 story cards and a 1200×630 Open Graph card, with the same P3R-inspired visual language. No Chromium download needed.
 - HTMX year switching with partial swaps; Chart.js charts; JSON stats endpoint.
+- **Optional HTTP Basic Auth** (`BASIC_AUTH_USERNAME` / `BASIC_AUTH_PASSWORD`) protecting the dashboard, JSON API and share card previews while keeping health checks, static files and `/media` public. Disabled when either variable is empty.
+- **Render-ready**: Dockerfile honors `$PORT`, applies migrations on boot, `render.yaml` Blueprint, `/healthz` health check, and Postgres-backed media for ephemeral filesystems. Pair it with hosted Postgres (Neon).
 - Postgres + Alembic, CLI, Docker Compose, pytest suite and GitHub Actions.
 
 ## Stack
@@ -48,7 +50,7 @@ FastAPI · Jinja2 + HTMX · Chart.js · SQLAlchemy 2 · PostgreSQL · Alembic ·
 flowchart LR
     LB[ListenBrainz API<br/>Export ZIP + listens] --> SYNC[Sync + CSV import<br/>dedupe by fingerprint]
     CSV[Last.fm CSV export] --> SYNC
-    SYNC --> DB[(PostgreSQL<br/>scrobbles / artists / tracks / sync_state)]
+    SYNC --> DB[(PostgreSQL<br/>scrobbles / artists / tracks / media_blobs / sync_state)]
     MB[MusicBrainz API<br/>genres + top durations] --> ENRICH[Enrichment<br/>rate-limited + cached]
     DZ[Deezer + iTunes Search<br/>remaining durations] --> ENRICH
     ENRICH --> DB
@@ -144,7 +146,7 @@ Timestamps can be Unix seconds or milliseconds, ISO-8601, or formats such as `15
 | `rewind sync` | Incremental sync of recent listens; stops at the last stored timestamp. `--max-pages` caps a large gap. |
 | `rewind import-lastfm FILE` | Import a Last.fm CSV export. |
 | `rewind enrich` | Fetch MusicBrainz genres (top artists overall + top artists of each year, with an iTunes fallback) and exact durations (MusicBrainz top tracks → Deezer → iTunes). Resolves the next 300 unresolved tracks by default; `--all-durations` backfills all of them. `--no-genres`, `--no-durations`, `--genres-limit`, `--durations-limit`, `--retry-empty`, `--force`. |
-| `rewind images` | Populate the local media cache (`data/images/`): artist photos (Deezer) and album covers (Cover Art Archive → Deezer → iTunes). `--artists-limit`, `--per-year-limit`, `--albums-limit`, `--force`. |
+| `rewind images` | Populate the local media cache (`data/images/`): artist photos (Deezer) and album covers (Cover Art Archive → Deezer → iTunes), then mirror referenced files into Postgres `media_blobs`. `--artists-limit`, `--per-year-limit`, `--albums-limit`, `--force`. |
 | `rewind stats` | Print a year summary; `--json` prints the full stats payload. |
 | `rewind seed-demo` | Deterministic synthetic history (2 years by default, `--years`, `--reset`). |
 | `rewind cards` | Render PNG share cards with Playwright (`--year`, `--out`, `--templates`). |
@@ -159,6 +161,8 @@ Every command accepts `--user` where it makes sense; otherwise `REWIND_USER` is 
 | `DATABASE_URL` | `postgresql+psycopg://rewind:rewind@localhost:5432/rewind` | SQLAlchemy URL. Tests use SQLite. |
 | `REWIND_USER` | `demo` | Default username for CLI/web. |
 | `REWIND_TIMEZONE` | `UTC` | IANA timezone used for year boundaries, days, streaks, and the clock. |
+| `BASIC_AUTH_USERNAME` | empty | Optional HTTP Basic Auth user. Auth is active only when both username and password are set. |
+| `BASIC_AUTH_PASSWORD` | empty | Optional HTTP Basic Auth password. Uses HTTPS on Render. |
 | `LISTENBRAINZ_TOKEN` | empty | Only needed for `rewind export`. Never commit it. |
 | `LISTENBRAINZ_PAGE_SIZE` | `1000` | Max listens per incremental request (API max 1000). |
 | `LISTENBRAINZ_SYNC_MAX_PAGES` | `10` | Safety cap for incremental sync; use `export` for big gaps. |
@@ -194,9 +198,29 @@ Optional card extras are installed with `pip install -e ".[cards]"`.
 |---|---|
 | `GET /` | Dashboard. With `HX-Request: true`, returns only the dashboard partial (used by the year tabs). `?year=YYYY` and `?user=name` are supported. |
 | `GET /cards/{year}/{summary\|top_artists\|genres\|og}` | HTML preview of a share card (rendered PNGs come from `rewind cards`). |
-| `GET /media/{path}` | Locally cached artist photos and album covers (`data/images/`). |
+| `GET /media/{path}` | Cached artist photos and album covers: local `data/images/` first, then `media_blobs` in Postgres. Public and long-cacheable; path traversal rejected. |
 | `GET /api/stats/{year}` | Full year stats as JSON (includes `image_url` fields when cached art exists). |
 | `GET /healthz` | Health check. |
+
+## Deploy on Render + Neon
+
+Rewind is ready for a free Render web service backed by a hosted Postgres database (Neon recommended, since Render's free Postgres expires after 30 days):
+
+1. Create a free **Neon** project and copy its Postgres connection string; use it as `DATABASE_URL` (for example `postgresql+psycopg://USER:PASSWORD@HOST/DBNAME?sslmode=require`).
+2. In Render, create a **Blueprint** from this GitHub repository; `render.yaml` defines the Docker web service (`rewind-tmko33`, free plan, Virginia, health check `/healthz`, auto-deploy on `main`).
+3. Fill the environment variables requested by the Blueprint:
+   - `DATABASE_URL`: your Neon connection string.
+   - `BASIC_AUTH_USERNAME` / `BASIC_AUTH_PASSWORD`: credentials for the dashboard (leave them empty to disable Basic Auth; see below).
+   - `REWIND_USER` and `REWIND_TIMEZONE` are preset in `render.yaml` to `MawaruKuro` and `America/Bogota`; edit them there or in the Render dashboard.
+4. First boot runs `alembic upgrade head` and `uvicorn` on Render's `$PORT`. Check `https://<service>.onrender.com/healthz`.
+
+Notes:
+
+- Render free web services spin down after 15 minutes without traffic and wake in about one minute on the next request.
+- The container filesystem is ephemeral, so downloaded artwork is served from `media_blobs` in Postgres when the local `data/images/` cache is gone. `rewind images` uploads referenced files automatically, so run it from CI or against the hosted `DATABASE_URL`.
+- The web service never needs `LISTENBRAINZ_TOKEN`; keep it in GitHub Actions secrets for sync/export jobs.
+
+**Basic Auth rules:** when both `BASIC_AUTH_USERNAME` and `BASIC_AUTH_PASSWORD` are set, requests to `/`, `/api/*` and `/cards/*` require HTTP Basic credentials. Always-public paths are `/healthz`, `/health`, `/static/*`, `/media/*`, and the future public wrap routes `/explore` and `/u/*`. Missing/wrong credentials get `401` with a `WWW-Authenticate: Basic` challenge. Passwords are compared in constant time; use HTTPS only (Render provides it).
 
 ## GitHub Actions
 
@@ -229,7 +253,8 @@ app/
 │   ├── demo.py            # deterministic synthetic data
 │   └── cards.py           # Playwright card renderer (uses installed Microsoft Edge)
 └── web/
-    ├── routes.py          # dashboard, cards preview, API
+    ├── routes.py          # dashboard, cards preview, API, /media (local cache -> media_blobs)
+    ├── auth.py            # optional HTTP Basic Auth middleware
     ├── filters.py         # Jinja filters
     ├── templates/         # base, dashboard partial, cards
     └── static/
@@ -237,8 +262,8 @@ app/
         ├── js/app.js      # Chart.js setup (monthly, genres, hour clock)
         ├── img/           # Persona 3 Reload hero key art
         └── fonts/         # self-hosted Barlow / Barlow Condensed (OFL)
-alembic/                   # migrations 0001_initial, 0002_images, 0003_duration_checked_at
-tests/                     # 78 pytest tests
+alembic/                   # migrations 0001_initial .. 0004_media_blobs
+tests/                     # 84 pytest tests
 ```
 
 ## Development

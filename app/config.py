@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     # Single-user mode for v1. Multi-user auth comes later.
     rewind_user: str = "demo"
     rewind_timezone: str = "UTC"
+    # Optional HTTP Basic Auth for the dashboard/API/cards; disabled unless both are set.
+    basic_auth_username: str | None = None
+    basic_auth_password: str | None = None
 
     listenbrainz_base_url: str = "https://api.listenbrainz.org"
     # Needed only for full-history exports (and private data). Public listens need no token.

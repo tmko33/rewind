@@ -1,15 +1,16 @@
 from __future__ import annotations
 
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import get_db
+from app.models import MediaBlob
 from app.services.cards import CARD_SPECS, render_card_html
 from app.services.images import attach_images
 from app.services.stats import YearStats, get_dashboard_stats, get_year_stats, stats_to_dict
@@ -109,6 +110,29 @@ def stats_api(
     stats = get_year_stats(db, user_name, year, settings)
     attach_images(db, stats, settings)
     return JSONResponse(stats_to_dict(stats))
+
+
+@router.get("/media/{media_path:path}", include_in_schema=False)
+def media_file(media_path: str, db: Session = Depends(get_db)) -> Response:
+    """Serve cached artwork from local disk, falling back to Postgres media_blobs."""
+    normalized = media_path.replace("\\", "/")
+    candidate = PurePosixPath(normalized)
+    if (
+        not normalized
+        or candidate.is_absolute()
+        or any(part in ("", ".", "..") for part in candidate.parts)
+    ):
+        raise HTTPException(status_code=404, detail="Not found")
+    relative = candidate.as_posix()
+    headers = {"Cache-Control": "public, max-age=86400"}
+    root = get_settings().images_dir.resolve()
+    local_path = (root / relative).resolve()
+    if local_path.is_relative_to(root) and local_path.is_file():
+        return FileResponse(local_path, headers=headers)
+    blob = db.get(MediaBlob, relative)
+    if blob is None:
+        raise HTTPException(status_code=404, detail="Not found")
+    return Response(content=blob.data, media_type=blob.content_type, headers=headers)
 
 
 @router.get("/healthz")

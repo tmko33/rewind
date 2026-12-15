@@ -25,6 +25,7 @@ from app.services.images import (
     backfill_album_metadata_from_zip,
     fetch_album_covers,
     fetch_artist_images,
+    sync_media_blobs,
 )
 from app.services.stats import get_dashboard_stats, stats_to_dict
 from app.services.sync import import_lastfm_csv, sync_listenbrainz
@@ -435,6 +436,13 @@ def images_command(
                 f"Albums: {album_result.downloaded} downloaded, "
                 f"{album_result.skipped_cached} cached, "
                 f"{album_result.missing} without cover, {album_result.failed} failed."
+            )
+
+            blob_result = sync_media_blobs(session, settings.images_dir)
+            typer.echo(
+                f"Media storage: {blob_result.uploaded} uploaded to database, "
+                f"{blob_result.unchanged} unchanged, "
+                f"{blob_result.missing_files} missing locally."
             )
     except Exception as exc:  # noqa: BLE001 - CLI boundary
         _fail(exc)

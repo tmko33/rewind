@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: rewind-tmko33
+    runtime: docker
+    plan: free
+    region: virginia
+    branch: main
+    autoDeploy: true
+    healthCheckPath: /healthz
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: REWIND_USER
+        value: MawaruKuro
+      - key: REWIND_TIMEZONE
+        value: America/Bogota
+      - key: BASIC_AUTH_USERNAME
+        sync: false
+      - key: BASIC_AUTH_PASSWORD
+        sync: false
