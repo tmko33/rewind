@@ -1,29 +1,37 @@
 {% set top_plays = stats.top_artist.plays if stats.top_artist else 1 %}
+{% set user_qs = '&user=' ~ (user_name | urlencode) if request.query_params.get('user') else '' %}
 <section id="dashboard" class="dashboard" data-year="{{ stats.year }}">
-  <header class="masthead">
-    <div class="masthead-copy">
-      <p class="eyebrow">Rewind · {{ user_name }} · {{ stats.timezone }}</p>
-      <h1>Your {{ stats.year }} <em>in music</em></h1>
-      <p class="lede">
-        {% if stats.has_data %}
-          A year of scrobbles, late nights and repeated tracks, pulled straight from your listening history.
-        {% else %}
-          No listening data recorded for {{ stats.year }} yet.
-        {% endif %}
-      </p>
+  <header class="hero">
+    <div class="hero-art-wrap">
+      <img class="hero-art" src="{{ url_for('static', path='/img/p3r-hero.jpg') }}" alt="Persona 3 Reload key art" width="1920" height="1080">
+      <span class="hero-stamp">REWIND // {{ stats.year }}</span>
     </div>
-    {% if year_tabs %}
-    <nav class="year-tabs" aria-label="Choose a year">
-      {% for y in year_tabs %}
-      <a class="year-tab{% if y == stats.year %} is-active{% endif %}"
-         href="/?year={{ y }}"
-         hx-get="/?year={{ y }}"
-         hx-target="#dashboard"
-         hx-swap="outerHTML"
-         hx-push-url="true">{{ y }}</a>
-      {% endfor %}
-    </nav>
-    {% endif %}
+
+    <div class="hero-bar">
+      <div class="hero-copy">
+        <p class="eyebrow">Rewind · {{ user_name }} · {{ stats.timezone }}</p>
+        <h1>Your {{ stats.year }} <em>in music</em></h1>
+        <p class="lede">
+          {% if stats.has_data %}
+            A year of scrobbles, late nights and repeated tracks — pulled straight from your listening history.
+          {% else %}
+            No listening data recorded for {{ stats.year }} yet.
+          {% endif %}
+        </p>
+      </div>
+      {% if year_tabs %}
+      <nav class="year-tabs" aria-label="Choose a year">
+        {% for y in year_tabs %}
+        <a class="year-tab{% if y == stats.year %} is-active{% endif %}"
+           href="/?year={{ y }}{{ user_qs }}"
+           hx-get="/?year={{ y }}{{ user_qs }}"
+           hx-target="#dashboard"
+           hx-swap="outerHTML"
+           hx-push-url="true"><span>{{ y }}</span></a>
+        {% endfor %}
+      </nav>
+      {% endif %}
+    </div>
   </header>
 
   {% if not stats.has_data %}
@@ -156,36 +164,46 @@
     </section>
   </div>
 
-  <section class="panel">
+  <section class="panel clock-panel">
     <div class="section-head">
       <div>
         <p class="eyebrow">Rhythm</p>
         <h2>Listening clock</h2>
       </div>
-      <span class="section-note">
-        {% if stats.busiest_weekday is not none %}Peak: {{ stats.busiest_weekday | weekday }} · {{ stats.busiest_hour | hour }}{% endif %}
-      </span>
+      {% if stats.busiest_weekday is not none %}
+      <span class="section-note">Peak: {{ stats.busiest_weekday | weekday }} · {{ stats.busiest_hour | hour }}</span>
+      {% endif %}
     </div>
-    <div class="heatmap-wrap">
-      <div class="heatmap-row heatmap-row--labels">
-        <span class="heatmap-day"></span>
-        {% for hour in range(24) %}
-        <span class="heatmap-hour">{{ "%02d" | format(hour) if hour % 3 == 0 else "" }}</span>
+
+    {% if stats.busiest_weekday is not none %}
+    <p class="clock-summary">
+      You press play most on <mark>{{ weekdays[stats.busiest_weekday] }}</mark> around <mark>{{ stats.busiest_hour | hour }}</mark>
+    </p>
+    {% endif %}
+
+    <div class="clock-layout">
+      <div class="clock-chart">
+        <p class="clock-subtitle">By hour of day</p>
+        <div class="chart-box chart-box--clock">
+          <canvas id="hourChart" aria-label="Scrobbles by hour of day"></canvas>
+        </div>
+        <p class="panel-foot">
+          Every bar counts scrobbles by the hour they started, all year long ({{ stats.timezone }}).
+          The highlighted bar is your peak hour.
+        </p>
+      </div>
+
+      <div class="clock-days">
+        <p class="clock-subtitle">By weekday</p>
+        {% for total in weekday_totals %}
+        <div class="weekday-row{% if loop.index0 == stats.busiest_weekday %} is-peak{% endif %}">
+          <span class="weekday-name">{{ weekdays[loop.index0] }}</span>
+          <div class="weekday-bar"><span style="width: {{ (total / weekday_peak * 100) | round(1) }}%"></span></div>
+          <span class="weekday-count">{{ total | number }}</span>
+        </div>
         {% endfor %}
       </div>
-      {% for row in stats.weekday_hour %}
-        {% set day_index = loop.index0 %}
-        <div class="heatmap-row">
-          <span class="heatmap-day">{{ weekdays[day_index] }}</span>
-          {% for count in row %}
-          <span class="heat-cell{% if count == 0 %} is-empty{% endif %}"
-                style="--alpha: {{ (count / heatmap_max) | round(2) }}"
-                title="{{ weekdays[day_index] }} {{ '%02d' | format(loop.index0) }}:00 — {{ count }} plays"></span>
-          {% endfor %}
-        </div>
-      {% endfor %}
     </div>
-    <p class="panel-foot">Weekday × hour in {{ stats.timezone }}. Brighter cells mean more scrobbles.</p>
   </section>
 
   <section class="panel">

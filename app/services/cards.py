@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -11,7 +12,22 @@ from app.web.filters import MONTHS, WEEKDAYS, register_filters
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 TEMPLATES_DIR = WEB_DIR / "templates"
-CARDS_CSS_PATH = WEB_DIR / "static" / "css" / "cards.css"
+STATIC_DIR = WEB_DIR / "static"
+CARDS_CSS_PATH = STATIC_DIR / "css" / "cards.css"
+FONTS_DIR = STATIC_DIR / "fonts"
+HERO_IMAGE_PATH = STATIC_DIR / "img" / "p3r-hero.jpg"
+
+CARD_FONTS = (
+    ("Barlow Condensed", "normal", 600, "barlow-condensed-600-normal-latin.woff2"),
+    ("Barlow Condensed", "normal", 700, "barlow-condensed-700-normal-latin.woff2"),
+    ("Barlow Condensed", "normal", 800, "barlow-condensed-800-normal-latin.woff2"),
+    ("Barlow Condensed", "italic", 700, "barlow-condensed-700-italic-latin.woff2"),
+    ("Barlow Condensed", "italic", 800, "barlow-condensed-800-italic-latin.woff2"),
+    ("Barlow", "normal", 400, "barlow-400-normal-latin.woff2"),
+    ("Barlow", "normal", 500, "barlow-500-normal-latin.woff2"),
+    ("Barlow", "normal", 600, "barlow-600-normal-latin.woff2"),
+    ("Barlow", "normal", 700, "barlow-700-normal-latin.woff2"),
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,6 +61,28 @@ def get_cards_css() -> str:
     return CARDS_CSS_PATH.read_text(encoding="utf-8")
 
 
+@lru_cache
+def get_card_font_css() -> str:
+    """Embed the open-source fonts as data URIs so Playwright needs no network."""
+    rules: list[str] = []
+    for family, style, weight, filename in CARD_FONTS:
+        path = FONTS_DIR / filename
+        if not path.exists():
+            continue
+        encoded = base64.b64encode(path.read_bytes()).decode("ascii")
+        rules.append(
+            f"@font-face{{font-family:'{family}';font-style:{style};font-weight:{weight};"
+            f"font-display:block;src:url(data:font/woff2;base64,{encoded}) format('woff2');}}"
+        )
+    return "\n".join(rules)
+
+
+@lru_cache
+def get_hero_data_uri() -> str:
+    encoded = base64.b64encode(HERO_IMAGE_PATH.read_bytes()).decode("ascii")
+    return f"data:image/jpeg;base64,{encoded}"
+
+
 def render_card_html(stats: YearStats, template_name: str) -> str:
     if template_name not in CARD_SPECS:
         raise KeyError(f"Unknown card template: {template_name}")
@@ -53,6 +91,8 @@ def render_card_html(stats: YearStats, template_name: str) -> str:
     return template.render(
         stats=stats,
         css=get_cards_css(),
+        font_css=get_card_font_css(),
+        hero_uri=get_hero_data_uri(),
         months=MONTHS,
         weekdays=WEEKDAYS,
         monthly_max=max(stats.monthly_counts) or 1,
@@ -90,6 +130,10 @@ def render_cards(
                 spec = CARD_SPECS[name]
                 page.set_viewport_size({"width": spec.width, "height": spec.height})
                 page.set_content(render_card_html(stats, name), wait_until="load")
+                try:
+                    page.evaluate("document.fonts.ready")
+                except Exception:  # pragma: no cover - defensive
+                    pass
                 output = out_dir / f"rewind-{stats.year}-{name}.png"
                 page.screenshot(path=str(output), full_page=False)
                 outputs.append(output)

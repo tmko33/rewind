@@ -21,10 +21,18 @@ register_filters(templates.env)
 router = APIRouter()
 
 
-def _chart_payload(stats: YearStats) -> dict[str, Any]:
+def _clock_totals(stats: YearStats) -> tuple[list[int], list[int]]:
+    weekday_totals = [sum(row) for row in stats.weekday_hour]
+    hour_totals = [sum(stats.weekday_hour[day][hour] for day in range(7)) for hour in range(24)]
+    return weekday_totals, hour_totals
+
+
+def _chart_payload(stats: YearStats, hour_totals: list[int]) -> dict[str, Any]:
     return {
         "months": MONTHS,
         "monthly": stats.monthly_counts,
+        "hours": hour_totals,
+        "peak_hour": stats.busiest_hour,
         "genres": [{"name": genre.name, "value": round(genre.weight, 2)} for genre in stats.genres],
     }
 
@@ -40,6 +48,7 @@ def _base_context(request: Request, stats: YearStats, user_name: str) -> dict[st
         )
     else:
         description = "Your year in music, self-hosted."
+    weekday_totals, hour_totals = _clock_totals(stats)
     return {
         "request": request,
         "stats": stats,
@@ -47,8 +56,9 @@ def _base_context(request: Request, stats: YearStats, user_name: str) -> dict[st
         "months": MONTHS,
         "weekdays": WEEKDAYS,
         "year_tabs": year_tabs,
-        "heatmap_max": max((max(row) for row in stats.weekday_hour), default=0) or 1,
-        "chart_data": _chart_payload(stats),
+        "weekday_totals": weekday_totals,
+        "weekday_peak": max(weekday_totals, default=0) or 1,
+        "chart_data": _chart_payload(stats, hour_totals),
         "og_title": f"Rewind {stats.year} · {user_name}",
         "og_description": description,
     }

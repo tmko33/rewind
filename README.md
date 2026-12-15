@@ -1,10 +1,16 @@
 # Rewind
 
-**Your listening year, self-hosted.** A Wrapped-style dashboard built from your ListenBrainz history, enriched with MusicBrainz, with shareable cards.
+**Your listening year, self-hosted.** A Wrapped-style dashboard built from your ListenBrainz history, enriched with MusicBrainz, with shareable cards — wrapped in a Persona 3 Reload-inspired interface (cobalt blue, cyan, sharp diagonals, condensed italic type) for a personal fan project.
 
 <p>
-  <img src="docs/dashboard.png" alt="Rewind dashboard" width="720">
-  <img src="docs/card-summary.png" alt="Rewind summary card" width="220">
+  <img src="docs/dashboard.png" alt="Rewind dashboard" width="760">
+  <img src="docs/card-summary.png" alt="Rewind summary card" width="200">
+</p>
+
+<p>
+  <img src="docs/card-og.png" alt="Rewind Open Graph card" width="420">
+  <img src="docs/card-top-artists.png" alt="Rewind top artists card" width="140">
+  <img src="docs/card-genres.png" alt="Rewind genres card" width="140">
 </p>
 
 ## Why ListenBrainz?
@@ -22,9 +28,11 @@ Rewind reads recent listens without a token for public ListenBrainz profiles. On
 - Full-history import through the ListenBrainz Export API: reuse a completed archive, resume a pending job, poll, download, import.
 - Incremental sync through the listens endpoint, stopping at the last known timestamp.
 - Last.fm CSV backfill (header-based or positional exports).
-- Year dashboard: totals, top artists/albums/tracks, monthly chart, genre map, weekday×hour listening clock, streaks, sessions, new-artist discoveries, artist of the month, and superlatives.
+- Year dashboard: totals, top artists/albums/tracks, monthly chart, genre map, streaks, sessions, new-artist discoveries, artist of the month, and superlatives.
+- **Listening clock**: clear hourly bar chart plus a weekday breakdown, with a plain-language peak sentence ("You press play most on Sat around 20:00").
+- **Persona 3 Reload-inspired interface**: cobalt/cyan palette, angular cut panels, condensed italic display type, the key art as hero, and playfully skewed accents. No blurry gradient soup.
 - MusicBrainz enrichment: genres for the top 150 artists and exact durations for the top 300 tracks. Remaining tracks use an estimated default duration that is clearly labelled.
-- Share cards rendered to PNG with Playwright: 1080×1920 story cards and a 1200×630 Open Graph card.
+- Share cards rendered to PNG with Playwright: 1080×1920 story cards and a 1200×630 Open Graph card, using the same P3R-inspired visual language.
 - HTMX year switching with partial swaps; Chart.js charts; JSON stats endpoint.
 - Postgres + Alembic, CLI, Docker Compose, pytest suite and GitHub Actions.
 
@@ -209,7 +217,11 @@ app/
     ├── routes.py          # dashboard, cards preview, API
     ├── filters.py         # Jinja filters
     ├── templates/         # base, dashboard partial, cards
-    └── static/            # app.css, cards.css, app.js
+    └── static/
+        ├── css/           # app.css, cards.css
+        ├── js/app.js      # Chart.js setup (monthly, genres, hour clock)
+        ├── img/           # Persona 3 Reload hero key art
+        └── fonts/         # self-hosted Barlow / Barlow Condensed (OFL)
 alembic/                   # migration 0001_initial
 tests/                     # 60 pytest tests
 ```
@@ -234,6 +246,12 @@ Tests use a temporary SQLite database for speed; CI additionally exercises the P
 - Richer MusicBrainz enrichment: release dates, cover art, artist images.
 - Compare with friends and multi-year recaps.
 
+## Credits & fan-project notice
+
+- **Persona 3 Reload** key art and logo (`app/web/static/img/p3r-hero.jpg`) are © ATLUS / SEGA. They are included here for a personal, non-commercial fan project, with credit. If you publish or redistribute this project, replace that image with artwork you have rights to (or keep it only if you are comfortable with the fan-use context).
+- **Barlow** and **Barlow Condensed** fonts are self-hosted under the SIL Open Font License 1.1.
+- Dashboard data and stats are yours; nothing leaves your machine except the ListenBrainz and MusicBrainz API calls you run.
+
 ## License
 
-MIT
+MIT (code only; third-party artwork and fonts remain under their own terms).

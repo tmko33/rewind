@@ -347,10 +347,16 @@ def compute_year_stats(
             previous_record = record
         close_session(previous_record)
 
-    # New artists discovered in the selected year (needs full history)
-    first_year_by_artist: dict[str, int] = {}
-    for record, local_dt in sorted(all_items, key=lambda pair: ensure_utc(pair[0].listened_at)):
-        first_year_by_artist.setdefault(artist_key(record.artist_name), local_dt.year)
+    # New artists discovered in the selected year (needs full history).
+    # Keep the earliest listen per artist in a single pass instead of sorting the full history.
+    first_seen: dict[str, tuple[datetime, int]] = {}
+    for record, local_dt in all_items:
+        ak = artist_key(record.artist_name)
+        timestamp = ensure_utc(record.listened_at)
+        current = first_seen.get(ak)
+        if current is None or timestamp < current[0]:
+            first_seen[ak] = (timestamp, local_dt.year)
+    first_year_by_artist = {ak: first_year for ak, (_, first_year) in first_seen.items()}
     new_artist_keys = [key for key in artist_counts if first_year_by_artist.get(key) == year]
     new_artist_keys.sort(
         key=lambda key: (-artist_counts[key], artist_display[key].casefold(), artist_display[key])
@@ -479,17 +485,27 @@ def compute_year_stats(
 
 
 def load_scrobble_records(session: Session, user_name: str) -> list[ScrobbleRecord]:
-    rows = session.scalars(select(Scrobble).where(Scrobble.user_name == user_name)).all()
+    # Select only the columns we need instead of hydrating tens of thousands of ORM objects.
+    rows = session.execute(
+        select(
+            Scrobble.listened_at,
+            Scrobble.artist_name,
+            Scrobble.album_name,
+            Scrobble.track_name,
+            Scrobble.recording_mbid,
+            Scrobble.artist_mbid,
+        ).where(Scrobble.user_name == user_name)
+    ).all()
     return [
         ScrobbleRecord(
-            listened_at=ensure_utc(row.listened_at),
-            artist_name=row.artist_name,
-            album_name=row.album_name,
-            track_name=row.track_name,
-            recording_mbid=row.recording_mbid,
-            artist_mbid=row.artist_mbid,
+            listened_at=ensure_utc(listened_at),
+            artist_name=artist_name,
+            album_name=album_name,
+            track_name=track_name,
+            recording_mbid=recording_mbid,
+            artist_mbid=artist_mbid,
         )
-        for row in rows
+        for listened_at, artist_name, album_name, track_name, recording_mbid, artist_mbid in rows
     ]
 
 

@@ -36,6 +36,8 @@ def format_duration(ms: Any) -> str:
     if minutes < 60:
         return f"{minutes} min"
     hours, remainder = divmod(minutes, 60)
+    if hours >= 1000:
+        return f"{hours:,} h"
     if remainder:
         return f"{hours:,} h {remainder:02d} min"
     return f"{hours:,} h"

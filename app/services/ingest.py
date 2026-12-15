@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import hashlib
-import re
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import lru_cache
 from typing import Any
 
 from sqlalchemy import select
@@ -13,18 +13,19 @@ from sqlalchemy.orm import Session
 from app.models import Artist, Scrobble, TrackMeta
 from app.sources.base import ScrobblePayload
 
-_WHITESPACE = re.compile(r"\s+")
 _CHUNK_SIZE = 400
 
 
+@lru_cache(maxsize=200_000)
 def normalize_text(value: str) -> str:
-    return _WHITESPACE.sub(" ", value.strip()).casefold()
+    return " ".join(value.split()).casefold()
 
 
 def artist_key(name: str) -> str:
     return normalize_text(name)
 
 
+@lru_cache(maxsize=200_000)
 def track_key(artist: str, track: str) -> str:
     return f"{normalize_text(artist)}\x1f{normalize_text(track)}"
 

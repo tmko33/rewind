@@ -49,6 +49,9 @@ def test_dashboard_renders_full_page(client: TestClient) -> None:
     assert "Artist of the month" in html
     assert 'id="rewind-chart-data"' in html
     assert 'id="monthlyChart"' in html
+    assert 'id="hourChart"' in html
+    assert "You press play most on" in html
+    assert "p3r-hero.jpg" in html
     assert 'hx-get="/?year=2025"' in html
     assert "/static/css/app.css" in html
 

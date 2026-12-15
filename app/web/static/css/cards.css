@@ -11,9 +11,9 @@ body {
 body.card {
   position: relative;
   overflow: hidden;
-  background: #07070c;
-  color: #f4f4f5;
-  font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  background: #04123f;
+  color: #f7fbff;
+  font-family: "Barlow", "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -22,40 +22,41 @@ body.card {
   flex-direction: column;
   width: 1080px;
   height: 1920px;
-  padding: 72px 76px;
+  padding: 62px 70px 58px;
 }
 
 .card--og {
   display: flex;
-  gap: 48px;
+  gap: 26px;
   align-items: stretch;
   width: 1200px;
   height: 630px;
-  padding: 56px 64px;
+  padding: 48px 328px 44px 58px;
 }
 
-.card-glow {
+.card-stripes {
   position: absolute;
-  border-radius: 50%;
-  filter: blur(110px);
-  opacity: 0.55;
+  inset: 0;
+  z-index: 0;
   pointer-events: none;
+  background-image: repeating-linear-gradient(
+    -58deg,
+    transparent 0 72px,
+    rgba(74, 214, 255, 0.07) 72px 74px
+  );
 }
 
-.card-glow--a {
-  width: 720px;
-  height: 720px;
-  top: -260px;
-  right: -220px;
-  background: #ff4d8d;
-}
-
-.card-glow--b {
-  width: 680px;
-  height: 680px;
-  bottom: -280px;
-  left: -240px;
-  background: #6d28d9;
+.card-slash {
+  position: absolute;
+  top: -180px;
+  right: -190px;
+  z-index: 0;
+  width: 620px;
+  height: 620px;
+  background: #24e3ff;
+  opacity: 0.12;
+  clip-path: polygon(100% 0, 100% 100%, 0 0);
+  pointer-events: none;
 }
 
 .card-top {
@@ -64,21 +65,39 @@ body.card {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  color: rgba(255, 255, 255, 0.62);
-  font-size: 24px;
-  font-weight: 700;
-  letter-spacing: 0.18em;
+  color: #f7fbff;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-size: 26px;
+  font-style: italic;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  line-height: 1;
   text-transform: uppercase;
 }
 
+.slash {
+  color: #ff3ea5;
+  font-style: normal;
+}
+
 .card-brand {
-  color: #fff;
+  color: #f7fbff;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-size: 26px;
+  font-style: italic;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  line-height: 1;
+  text-transform: uppercase;
 }
 
 .card-user {
+  color: #a5f3ff;
+  font-family: "Barlow", "Segoe UI", sans-serif;
   font-size: 22px;
-  font-weight: 500;
-  letter-spacing: 0.06em;
+  font-style: normal;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   text-transform: none;
 }
 
@@ -88,141 +107,205 @@ body.card {
   display: flex;
   flex: 1;
   flex-direction: column;
-  padding-top: 96px;
+  padding-top: 58px;
 }
 
 .card-eyebrow {
-  margin: 0 0 8px;
-  color: #ff8fb8;
-  font-size: 28px;
+  margin: 0 0 6px;
+  color: #24e3ff;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-size: 30px;
+  font-style: italic;
   font-weight: 700;
-  letter-spacing: 0.22em;
+  letter-spacing: 0.17em;
+  line-height: 1;
   text-transform: uppercase;
+}
+
+.card-eyebrow::before {
+  content: "// ";
+  color: #ff3ea5;
+  font-style: normal;
 }
 
 .card-year {
   margin: 0;
-  background: linear-gradient(135deg, #ffffff 10%, #ffb3cf 55%, #c4b5fd 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
-  font-size: 252px;
-  font-weight: 600;
-  line-height: 0.88;
-  letter-spacing: -0.06em;
+  color: #f7fbff;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-size: 310px;
+  font-style: italic;
+  font-weight: 800;
+  letter-spacing: -0.005em;
+  line-height: 0.8;
+  text-shadow: 8px 8px 0 rgba(255, 62, 165, 0.92);
 }
 
 .card-year--small {
-  font-size: 196px;
+  font-size: 235px;
 }
 
 .card-stats-row {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 20px;
-  margin-top: 56px;
+  gap: 16px;
+  margin-top: 36px;
 }
 
 .card-stat {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 28px 26px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 28px;
-  background: rgba(255, 255, 255, 0.06);
+  gap: 4px;
+  min-height: 130px;
+  padding: 22px 24px 18px;
+  background: #f7fbff;
+  color: #030d2e;
+  border-top: 6px solid #173fd6;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%);
+}
+
+.card-stat--cyan {
+  background: #24e3ff;
+  border-top-color: #030d2e;
 }
 
 .card-stat strong {
-  font-size: 44px;
-  line-height: 1.05;
-  letter-spacing: -0.03em;
+  color: #030d2e;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-size: 58px;
+  font-style: italic;
+  font-weight: 800;
+  letter-spacing: 0;
+  line-height: 0.95;
   white-space: nowrap;
 }
 
 .card-stat span {
-  color: rgba(255, 255, 255, 0.6);
+  color: #31477f;
   font-size: 22px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.card-stat--cyan span {
+  color: #06336b;
 }
 
 .card-spotlight {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  margin-top: 32px;
-  padding: 40px 42px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 36px;
-  background: linear-gradient(135deg, rgba(255, 77, 141, 0.24), rgba(139, 92, 246, 0.2));
+  gap: 6px;
+  margin-top: 22px;
+  padding: 28px 34px 26px;
+  background: #f7fbff;
+  color: #030d2e;
+  border-left: 10px solid #24e3ff;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 28px), calc(100% - 28px) 100%, 0 100%);
 }
 
 .card-spotlight--compact {
-  margin-top: 56px;
+  margin-top: 42px;
 }
 
 .card-label {
-  color: rgba(255, 255, 255, 0.6);
+  color: #173fd6;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
   font-size: 22px;
+  font-style: italic;
   font-weight: 700;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.16em;
+  line-height: 1;
   text-transform: uppercase;
 }
 
 .card-spotlight-name {
-  font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  color: #030d2e;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
   font-size: 96px;
-  font-weight: 600;
-  line-height: 0.95;
-  letter-spacing: -0.03em;
+  font-style: italic;
+  font-weight: 800;
+  letter-spacing: 0;
+  line-height: 0.86;
   overflow-wrap: anywhere;
+  text-transform: uppercase;
 }
 
 .card-spotlight-meta {
-  color: rgba(255, 255, 255, 0.7);
-  font-size: 26px;
+  color: #31477f;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.2;
 }
 
 .card-two {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
-  margin-top: 24px;
+  gap: 16px;
+  margin-top: 14px;
 }
 
 .card-mini {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  min-height: 184px;
-  padding: 28px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 28px;
-  background: rgba(255, 255, 255, 0.05);
+  gap: 6px;
+  min-height: 158px;
+  padding: 22px 24px 20px;
+  background: #071c63;
+  border: 1px solid rgba(101, 228, 255, 0.3);
+  color: #f7fbff;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%);
+}
+
+.card-mini .card-label {
+  color: #24e3ff;
 }
 
 .card-mini strong {
-  font-size: 34px;
-  line-height: 1.1;
+  color: #f7fbff;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-size: 38px;
+  font-style: italic;
+  font-weight: 800;
+  line-height: 0.95;
   overflow-wrap: anywhere;
+  text-transform: uppercase;
 }
 
 .card-mini span:last-child {
-  color: rgba(255, 255, 255, 0.6);
+  color: #b9dcff;
   font-size: 22px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.card-mini--cyan {
+  background: #24e3ff;
+  border-color: #24e3ff;
+  color: #030d2e;
+}
+
+.card-mini--cyan .card-label {
+  color: #06336b;
+}
+
+.card-mini--cyan strong {
+  color: #030d2e;
+}
+
+.card-mini--cyan span:last-child {
+  color: #06336b;
 }
 
 .card-bars {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: 14px;
+  gap: 13px;
   align-items: end;
-  height: 300px;
-  margin-top: 40px;
-  padding: 24px 26px 18px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 28px;
-  background: rgba(255, 255, 255, 0.04);
+  height: 270px;
+  margin-top: 20px;
+  padding: 22px 24px 14px;
+  background: #051346;
+  border: 1px solid rgba(101, 228, 255, 0.25);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 20px), calc(100% - 20px) 100%, 0 100%);
 }
 
 .card-bar-col {
@@ -230,7 +313,7 @@ body.card {
   flex-direction: column;
   align-items: center;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 8px;
   height: 100%;
 }
 
@@ -238,27 +321,52 @@ body.card {
   display: block;
   width: 100%;
   min-height: 6px;
-  border-radius: 10px 10px 4px 4px;
-  background: linear-gradient(180deg, #ff6fa3, #8b5cf6);
+  background: #24e3ff;
+}
+
+.card-bar.is-peak {
+  background: #ff3ea5;
 }
 
 .card-bar-label {
-  color: rgba(255, 255, 255, 0.55);
-  font-size: 18px;
+  color: #8fb6e8;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1;
   text-transform: uppercase;
+}
+
+.card-hero-strip {
+  height: 372px;
+  margin-top: 20px;
+  background-repeat: no-repeat;
+  background-position: center 40%;
+  background-size: cover;
+  border: 1px solid rgba(101, 228, 255, 0.3);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 24px), calc(100% - 24px) 100%, 0 100%);
 }
 
 .card-foot {
   margin-top: auto;
-  padding-top: 28px;
-  color: rgba(255, 255, 255, 0.55);
-  font-size: 24px;
+  padding-top: 22px;
+  color: #b9dcff;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-size: 23px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+  text-transform: uppercase;
 }
 
 .card-empty {
   margin-top: 80px;
-  color: rgba(255, 255, 255, 0.6);
-  font-size: 40px;
+  color: #f7fbff;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-size: 44px;
+  font-style: italic;
+  font-weight: 800;
+  text-transform: uppercase;
 }
 
 /* ---------- Top artists card ---------- */
@@ -266,31 +374,37 @@ body.card {
 .card-rank-list {
   display: flex;
   flex-direction: column;
-  gap: 38px;
-  margin: 64px 0 0;
+  gap: 36px;
+  margin: 58px 0 0;
   padding: 0;
   list-style: none;
 }
 
 .card-rank {
   display: grid;
-  grid-template-columns: 110px minmax(0, 1fr);
-  gap: 26px;
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 22px;
   align-items: start;
 }
 
 .card-rank-num {
-  color: rgba(255, 255, 255, 0.3);
-  font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
-  font-size: 84px;
-  line-height: 0.9;
-  letter-spacing: -0.04em;
+  color: #24e3ff;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-size: 96px;
+  font-style: italic;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 0.78;
+}
+
+.card-rank:first-child .card-rank-num {
+  color: #ff3ea5;
 }
 
 .card-rank-main {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
 }
 
@@ -302,38 +416,53 @@ body.card {
 }
 
 .card-rank-line strong {
-  font-size: 58px;
-  line-height: 1;
-  letter-spacing: -0.02em;
+  color: #f7fbff;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-size: 54px;
+  font-style: italic;
+  font-weight: 800;
+  letter-spacing: 0.005em;
+  line-height: 0.9;
   overflow-wrap: anywhere;
+  text-transform: uppercase;
 }
 
 .card-rank-line span {
-  color: rgba(255, 255, 255, 0.65);
-  font-size: 26px;
+  color: #24e3ff;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
   white-space: nowrap;
+  text-transform: uppercase;
 }
 
 .card-rank-bar {
   height: 14px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.09);
   overflow: hidden;
+  background: #020b2b;
+  transform: skewX(-16deg);
 }
 
 .card-rank-bar span {
   display: block;
   height: 100%;
   min-width: 8px;
-  border-radius: inherit;
-  background: linear-gradient(90deg, #ff4d8d, #8b5cf6);
+  background: #24e3ff;
+}
+
+.card-rank:first-child .card-rank-bar span {
+  background: #ff3ea5;
 }
 
 .card-rank-genre {
-  color: #ffb3cf;
-  font-size: 24px;
-  font-weight: 600;
-  letter-spacing: 0.12em;
+  color: #a5f3ff;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-size: 23px;
+  font-style: italic;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  line-height: 1;
   text-transform: uppercase;
 }
 
@@ -342,8 +471,8 @@ body.card {
 .card-genres {
   display: flex;
   flex-direction: column;
-  gap: 34px;
-  margin-top: 64px;
+  gap: 28px;
+  margin-top: 58px;
 }
 
 .card-genre-head {
@@ -351,97 +480,142 @@ body.card {
   align-items: baseline;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 
 .card-genre-head strong {
-  font-size: 44px;
-  line-height: 1;
-  letter-spacing: -0.01em;
+  color: #f7fbff;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-size: 50px;
+  font-style: italic;
+  font-weight: 800;
+  line-height: 0.9;
+  overflow-wrap: anywhere;
+  text-transform: uppercase;
 }
 
 .card-genre-head span {
-  color: rgba(255, 255, 255, 0.65);
-  font-size: 30px;
+  color: #24e3ff;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-size: 34px;
+  font-style: italic;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
 }
 
 .card-genre-bar {
   height: 18px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.09);
   overflow: hidden;
+  background: #020b2b;
+  transform: skewX(-18deg);
 }
 
 .card-genre-bar span {
   display: block;
   height: 100%;
   min-width: 8px;
-  border-radius: inherit;
-  background: linear-gradient(90deg, #22d3ee, #8b5cf6 55%, #ff4d8d);
+  background: #24e3ff;
+}
+
+.card-genre:first-child .card-genre-bar span {
+  background: #ff3ea5;
 }
 
 /* ---------- OG card ---------- */
 
+.og-art {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 1;
+  width: 300px;
+  height: 100%;
+  background-repeat: no-repeat;
+  background-position: 74% center;
+  background-size: cover;
+  clip-path: polygon(24% 0, 100% 0, 100% 100%, 0 100%);
+}
+
 .og-left {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   display: flex;
-  flex: 1.1;
+  flex: 1.08;
   flex-direction: column;
   justify-content: center;
+  min-width: 0;
+}
+
+.card--og .card-brand {
+  margin-bottom: 16px;
+  font-size: 24px;
 }
 
 .card--og .card-eyebrow {
-  margin-top: 24px;
-  font-size: 20px;
+  margin: 0 0 4px;
+  font-size: 22px;
 }
 
 .og-year {
-  margin: 8px 0;
-  background: linear-gradient(135deg, #ffffff 10%, #ffb3cf 55%, #c4b5fd 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
-  font-size: 190px;
-  font-weight: 600;
-  line-height: 0.85;
-  letter-spacing: -0.06em;
+  margin: 0;
+  color: #f7fbff;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-size: 188px;
+  font-style: italic;
+  font-weight: 800;
+  letter-spacing: -0.005em;
+  line-height: 0.8;
+  text-shadow: 6px 6px 0 rgba(255, 62, 165, 0.92);
 }
 
 .og-line {
   margin: 14px 0 0;
-  color: rgba(255, 255, 255, 0.7);
-  font-size: 25px;
-  line-height: 1.35;
+  color: #b9dcff;
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.3;
 }
 
 .og-right {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   display: flex;
-  flex: 1;
+  flex: 0.92;
   flex-direction: column;
   justify-content: center;
-  gap: 18px;
+  gap: 13px;
+  min-width: 0;
 }
 
 .og-stat {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 18px 24px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 22px;
-  background: rgba(255, 255, 255, 0.06);
+  gap: 3px;
+  padding: 13px 18px 12px;
+  background: #f7fbff;
+  color: #030d2e;
+  border-left: 6px solid #173fd6;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%);
+}
+
+.og-stat:nth-child(2) {
+  background: #24e3ff;
+  border-left-color: #030d2e;
 }
 
 .og-stat .card-label {
   font-size: 15px;
+  letter-spacing: 0.14em;
 }
 
 .og-stat strong {
-  font-size: 34px;
-  line-height: 1.05;
+  color: #030d2e;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-size: 32px;
+  font-style: italic;
+  font-weight: 800;
+  line-height: 0.95;
   overflow-wrap: anywhere;
+  text-transform: uppercase;
 }
