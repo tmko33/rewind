@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import re
+
 from typer.testing import CliRunner
 
 from app.cli import app
 
 runner = CliRunner()
+ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 
 
 def test_cli_help_lists_commands() -> None:
@@ -25,10 +28,13 @@ def test_cli_help_lists_commands() -> None:
 
 
 def test_cli_subcommand_help() -> None:
-    result = runner.invoke(app, ["sync", "--help"])
+    result = runner.invoke(
+        app, ["sync", "--help"], env={"NO_COLOR": "1", "COLUMNS": "200", "TERM": "dumb"}
+    )
     assert result.exit_code == 0
-    assert "--max-pages" in result.output
-    assert "--user" in result.output
+    output = ANSI_RE.sub("", result.output)
+    assert "--max-pages" in output
+    assert "--user" in output
 
 
 def test_cli_export_without_token_exits_with_error(monkeypatch) -> None:
