@@ -12,6 +12,7 @@ from app.services.stats import (
     ScrobbleRecord,
     compute_year_stats,
     get_year_stats,
+    load_artist_median_durations,
     stats_to_dict,
 )
 
@@ -83,6 +84,7 @@ def test_totals_and_listening_time(scenario, durations, genres) -> None:
     assert stats.has_data is True
     assert stats.total_scrobbles == 6
     assert stats.estimated_scrobbles == 2
+    assert stats.duration_coverage == pytest.approx(4 / 6)
     assert stats.listening_time_ms == 1_220_000
     assert stats.unique_artists == 3
     assert stats.unique_albums == 2
@@ -114,6 +116,20 @@ def test_top_lists(scenario, durations, genres) -> None:
     assert estimated_track.estimated is True
     assert estimated_track.duration_ms == 210_000
     assert estimated_track.total_ms == 420_000
+
+
+def test_artist_median_fallback_keeps_tracks_estimated(scenario, durations, genres) -> None:
+    stats = build_stats(
+        scenario, durations, genres, artist_medians={artist_key("Artist B"): 333_000}
+    )
+
+    assert stats.estimated_scrobbles == 2
+    assert stats.duration_coverage == pytest.approx(4 / 6)
+    assert stats.listening_time_ms == 1_220_000 + 2 * (333_000 - 210_000)
+    estimated_track = next(track for track in stats.top_tracks if track.track == "Track 3")
+    assert estimated_track.estimated is True
+    assert estimated_track.duration_ms == 333_000
+    assert estimated_track.total_ms == 666_000
 
 
 def test_heatmap_and_peaks(scenario, durations, genres) -> None:
@@ -263,6 +279,51 @@ def test_get_year_stats_reads_database(session) -> None:
 
     assert stats.total_scrobbles == 2
     assert stats.estimated_scrobbles == 1
-    assert stats.listening_time_ms == 255_000 + 210_000
+    assert stats.duration_coverage == pytest.approx(0.5)
+    # The track without its own duration falls back to Radiohead's median exact length.
+    assert stats.listening_time_ms == 255_000 + 255_000
     assert stats.top_artist is not None and stats.top_artist.genre == "alternative rock"
     assert stats.top_genre == "alternative rock"
+
+
+def test_load_artist_median_durations(session) -> None:
+    session.add_all(
+        [
+            TrackMeta(
+                track_key="rh-1",
+                artist_name="Radiohead",
+                track_name="Track 1",
+                duration_ms=200_000,
+            ),
+            TrackMeta(
+                track_key="rh-2",
+                artist_name="Radiohead",
+                track_name="Track 2",
+                duration_ms=300_000,
+            ),
+            TrackMeta(
+                track_key="rh-3",
+                artist_name="radiohead",
+                track_name="Track 3",
+                duration_ms=400_000,
+            ),
+            TrackMeta(
+                track_key="other-1",
+                artist_name="Other Artist",
+                track_name="Song",
+                duration_ms=250_000,
+            ),
+            TrackMeta(
+                track_key="zero",
+                artist_name="Silent",
+                track_name="Zero",
+                duration_ms=0,
+            ),
+        ]
+    )
+    session.commit()
+
+    medians = load_artist_median_durations(session)
+    assert medians[artist_key("Radiohead")] == 300_000
+    assert medians[artist_key("Other Artist")] == 250_000
+    assert artist_key("Silent") not in medians

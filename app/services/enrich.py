@@ -18,11 +18,29 @@ from app.models import Artist, Scrobble, TrackMeta
 from app.services.ingest import artist_key, ensure_utc, track_key
 
 _BRACKETS_RE = re.compile(r"[\(\[（【].*?[\)\]）】]")
+_DURATION_COMMIT_EVERY = 25
 
 
 def match_key(value: str) -> str:
     normalized = unicodedata.normalize("NFKC", value).casefold()
     return "".join(ch for ch in normalized if ch.isalnum())
+
+
+def _positive_int(value: Any) -> int | None:
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number > 0 else None
+
+
+def _seconds_to_ms(value: Any) -> int | None:
+    seconds = _positive_int(value)
+    return seconds * 1000 if seconds is not None else None
+
+
+def _query_term(value: str) -> str:
+    return " ".join(value.replace('"', " ").split())
 
 
 def name_variants(name: str) -> list[str]:
@@ -47,6 +65,10 @@ def name_variants(name: str) -> list[str]:
 
 
 class MusicBrainzError(RuntimeError):
+    pass
+
+
+class DurationProviderError(RuntimeError):
     pass
 
 
@@ -229,6 +251,241 @@ class ITunesGenreFallback:
         return []
 
 
+class _JsonHttpClient:
+    """Small JSON GET client with optional politeness pause and retries on transient errors."""
+
+    def __init__(
+        self,
+        base_url: str,
+        user_agent: str,
+        *,
+        name: str,
+        timeout: float = 30.0,
+        sleep_seconds: float = 0.0,
+        sleep: Callable[[float], None] = time.sleep,
+        max_retries: int = 3,
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
+        self._name = name
+        self._sleep_seconds = sleep_seconds
+        self._sleep = sleep
+        self._max_retries = max_retries
+        self._client = httpx.Client(
+            base_url=base_url.rstrip("/"),
+            headers={"User-Agent": user_agent, "Accept": "application/json"},
+            timeout=timeout,
+            transport=transport,
+        )
+
+    def __enter__(self) -> _JsonHttpClient:
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        self._client.close()
+
+    def _get_json(self, path: str, params: dict[str, Any] | None = None) -> Any:
+        last_error: Exception | None = None
+        for attempt in range(self._max_retries):
+            try:
+                try:
+                    response = self._client.get(path, params=params)
+                finally:
+                    if self._sleep_seconds > 0:
+                        self._sleep(self._sleep_seconds)
+            except httpx.HTTPError as exc:
+                last_error = exc
+                if attempt + 1 < self._max_retries:
+                    self._sleep(float(2**attempt))
+                    continue
+                break
+
+            if response.status_code == 429 or response.status_code >= 500:
+                last_error = DurationProviderError(
+                    f"{self._name} HTTP {response.status_code} for {path}"
+                )
+                if attempt + 1 < self._max_retries:
+                    delay = float(2**attempt)
+                    retry_after = response.headers.get("Retry-After")
+                    if retry_after:
+                        try:
+                            delay = max(delay, float(retry_after))
+                        except ValueError:
+                            pass
+                    self._sleep(delay)
+                    continue
+            if response.status_code >= 400:
+                raise DurationProviderError(
+                    f"{self._name} HTTP {response.status_code} for {path}: {response.text[:200]}"
+                )
+
+            try:
+                data = response.json()
+            except ValueError as exc:
+                raise DurationProviderError(
+                    f"{self._name} returned invalid JSON for {path}"
+                ) from exc
+            if isinstance(data, dict) and data.get("error"):
+                error = data["error"]
+                message = error.get("message") if isinstance(error, dict) else str(error)
+                raise DurationProviderError(f"{self._name} API error: {message}")
+            return data
+
+        raise DurationProviderError(f"{self._name} request failed: {last_error}")
+
+
+class DeezerDurationClient(_JsonHttpClient):
+    """Deezer duration lookups: album tracklists first, then strict track search."""
+
+    def __init__(
+        self,
+        base_url: str = "https://api.deezer.com",
+        user_agent: str = "Rewind/0.1",
+        *,
+        timeout: float = 30.0,
+        sleep_seconds: float = 0.25,
+        sleep: Callable[[float], None] = time.sleep,
+        max_retries: int = 3,
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
+        super().__init__(
+            base_url,
+            user_agent,
+            name="Deezer",
+            timeout=timeout,
+            sleep_seconds=sleep_seconds,
+            sleep=sleep,
+            max_retries=max_retries,
+            transport=transport,
+        )
+        self._album_cache: dict[tuple[str, str], dict[str, int]] = {}
+
+    @staticmethod
+    def _match_album_id(data: Any, artist_keys: set[str], album_keys: set[str]) -> Any:
+        if not isinstance(data, dict):
+            return None
+        for item in data.get("data") or []:
+            if not isinstance(item, dict):
+                continue
+            title_key = match_key(str(item.get("title") or ""))
+            artist_key_value = match_key(str((item.get("artist") or {}).get("name") or ""))
+            if title_key in album_keys and artist_key_value in artist_keys:
+                return item.get("id")
+        return None
+
+    def album_durations(self, artist_name: str, album_name: str) -> dict[str, int]:
+        """Return ``{match_key(track title): duration_ms}`` for one album, cached per instance."""
+        cache_key = (match_key(artist_name), match_key(album_name))
+        cached = self._album_cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        artist_keys = {match_key(variant) for variant in name_variants(artist_name)}
+        album_keys = {match_key(variant) for variant in name_variants(album_name)}
+        album_id: Any = None
+        for query in (
+            f'artist:"{_query_term(artist_name)}" album:"{_query_term(album_name)}"',
+            f"{_query_term(artist_name)} {_query_term(album_name)}",
+        ):
+            data = self._get_json("/search/album", {"q": query, "limit": 10})
+            album_id = self._match_album_id(data, artist_keys, album_keys)
+            if album_id is not None:
+                break
+
+        durations: dict[str, int] = {}
+        if album_id is not None:
+            data = self._get_json(f"/album/{album_id}/tracks", {"limit": 100})
+            items = data.get("data") if isinstance(data, dict) else None
+            for item in items or []:
+                if not isinstance(item, dict):
+                    continue
+                track_artist = str((item.get("artist") or {}).get("name") or "")
+                if track_artist and match_key(track_artist) not in artist_keys:
+                    continue
+                title_key = match_key(str(item.get("title") or ""))
+                duration_ms = _seconds_to_ms(item.get("duration"))
+                if title_key and duration_ms is not None:
+                    durations.setdefault(title_key, duration_ms)
+
+        self._album_cache[cache_key] = durations
+        return durations
+
+    def search_track_duration(self, artist_name: str, track_name: str) -> int | None:
+        artist_keys = {match_key(variant) for variant in name_variants(artist_name)}
+        target_title = match_key(track_name)
+        query = f'artist:"{_query_term(artist_name)}" track:"{_query_term(track_name)}"'
+        data = self._get_json("/search/track", {"q": query, "limit": 10})
+        if not isinstance(data, dict):
+            return None
+        for item in data.get("data") or []:
+            if not isinstance(item, dict):
+                continue
+            candidate_artist = match_key(str((item.get("artist") or {}).get("name") or ""))
+            candidate_title = match_key(str(item.get("title") or ""))
+            if candidate_artist in artist_keys and candidate_title == target_title:
+                duration_ms = _seconds_to_ms(item.get("duration"))
+                if duration_ms is not None:
+                    return duration_ms
+        return None
+
+
+class ITunesDurationClient(_JsonHttpClient):
+    """iTunes Search API duration lookups with strict artist/title matching."""
+
+    def __init__(
+        self,
+        base_url: str = "https://itunes.apple.com",
+        user_agent: str = "Rewind/0.1",
+        *,
+        timeout: float = 30.0,
+        sleep_seconds: float = 2.0,
+        sleep: Callable[[float], None] = time.sleep,
+        max_retries: int = 3,
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
+        super().__init__(
+            base_url,
+            user_agent,
+            name="iTunes",
+            timeout=timeout,
+            sleep_seconds=sleep_seconds,
+            sleep=sleep,
+            max_retries=max_retries,
+            transport=transport,
+        )
+
+    def lookup_duration(
+        self, artist_name: str, track_name: str, *, album_name: str | None = None
+    ) -> int | None:
+        artist_keys = {match_key(variant) for variant in name_variants(artist_name)}
+        target_title = match_key(track_name)
+        album_keys = (
+            {match_key(variant) for variant in name_variants(album_name)} if album_name else set()
+        )
+        data = self._get_json(
+            "/search", {"term": f"{artist_name} {track_name}", "entity": "song", "limit": 25}
+        )
+        results = data.get("results") if isinstance(data, dict) else None
+        fallback: int | None = None
+        for item in results or []:
+            if not isinstance(item, dict):
+                continue
+            candidate_artist = match_key(str(item.get("artistName") or ""))
+            candidate_title = match_key(str(item.get("trackName") or ""))
+            if candidate_artist not in artist_keys or candidate_title != target_title:
+                continue
+            duration_ms = _positive_int(item.get("trackTimeMillis"))
+            if duration_ms is None:
+                continue
+            if album_keys and match_key(str(item.get("collectionName") or "")) in album_keys:
+                return duration_ms
+            if fallback is None:
+                fallback = duration_ms
+        return fallback
+
+
 @dataclass(slots=True)
 class GenreEnrichResult:
     candidates: int = 0
@@ -248,6 +505,10 @@ class DurationEnrichResult:
     skipped_cached: int = 0
     without_mbid: int = 0
     no_length: int = 0
+    from_musicbrainz: int = 0
+    from_deezer: int = 0
+    from_itunes: int = 0
+    unresolved: int = 0
     failed: int = 0
 
 
@@ -378,27 +639,58 @@ def enrich_genres(
 def enrich_durations(
     session: Session,
     user_name: str,
-    client: MusicBrainzClient,
+    client: MusicBrainzClient | None,
     *,
-    limit: int = 300,
+    deezer: DeezerDurationClient | None = None,
+    itunes: ITunesDurationClient | None = None,
+    limit: int | None = 300,
+    musicbrainz_limit: int = 300,
     force: bool = False,
     now: datetime | None = None,
     progress: Callable[[int, int, str], None] | None = None,
 ) -> DurationEnrichResult:
+    """Resolve exact track durations, resumably.
+
+    Order per track: Play metadata already supplied a duration -> MusicBrainz (top
+    ``musicbrainz_limit`` plays only, 1 req/s) -> Deezer (album tracklist, then track
+    search) -> iTunes Search. Tracks checked without a match are marked with
+    ``duration_checked_at`` and skipped next time; transient provider failures stay
+    retryable. ``limit=None`` backfills every unresolved track.
+    """
     now = now or datetime.now(UTC)
     result = DurationEnrichResult()
     rows = session.execute(
-        select(Scrobble.artist_name, Scrobble.track_name, func.count().label("plays"))
+        select(
+            Scrobble.artist_name,
+            Scrobble.track_name,
+            func.count().label("plays"),
+            func.max(Scrobble.album_name).label("album_name"),
+            func.max(Scrobble.recording_mbid).label("recording_mbid"),
+        )
         .where(Scrobble.user_name == user_name)
         .group_by(Scrobble.artist_name, Scrobble.track_name)
         .order_by(func.count().desc(), Scrobble.artist_name, Scrobble.track_name)
-        .limit(limit)
     ).all()
-    result.candidates = len(rows)
 
-    for index, (artist_name, track_name, _plays) in enumerate(rows, start=1):
+    tracks = {track.track_key: track for track in session.scalars(select(TrackMeta)).all()}
+    work: list[tuple[int, TrackMeta, str, str, str | None, str | None]] = []
+    for rank, (artist_name, track_name, _plays, album_name, recording_mbid) in enumerate(
+        rows, start=1
+    ):
         key = track_key(artist_name, track_name)
-        track = session.scalar(select(TrackMeta).where(TrackMeta.track_key == key))
+        track = tracks.get(key)
+        if (
+            track is not None
+            and not force
+            and (
+                _positive_int(track.duration_ms) is not None
+                or track.duration_checked_at is not None
+            )
+        ):
+            result.skipped_cached += 1
+            continue
+        if limit is not None and len(work) >= limit:
+            break
         if track is None:
             track = TrackMeta(
                 track_key=key,
@@ -406,55 +698,98 @@ def enrich_durations(
                 track_name=track_name.strip(),
             )
             session.add(track)
-            session.flush()
+            tracks[key] = track
+        work.append((rank, track, artist_name, track_name, album_name, recording_mbid))
 
-        if track.mb_fetched_at is not None and not force:
-            result.skipped_cached += 1
-            if progress is not None:
-                progress(index, len(rows), track_name)
-            continue
+    result.candidates = len(work)
+    total_work = len(work)
 
+    for index, (rank, track, artist_name, track_name, album_name, recording_mbid) in enumerate(
+        work, start=1
+    ):
         result.considered += 1
-        recording_mbid = track.recording_mbid
-        if not recording_mbid:
-            recording_mbid = session.scalar(
-                select(Scrobble.recording_mbid)
-                .where(
-                    Scrobble.user_name == user_name,
-                    Scrobble.artist_name == artist_name,
-                    Scrobble.track_name == track_name,
-                    Scrobble.recording_mbid.is_not(None),
-                )
-                .limit(1)
-            )
-            if recording_mbid:
+        original_exact = _positive_int(track.duration_ms) is not None
+        found: int | None = None
+        found_source: str | None = None
+        had_error = False
+
+        # 1. MusicBrainz: high-quality metadata, but rate-limited to 1 req/s, so only
+        # the most played tracks go through it.
+        if client is not None and rank <= musicbrainz_limit:
+            if not track.recording_mbid and recording_mbid:
                 track.recording_mbid = recording_mbid
-
-        if not recording_mbid:
-            result.without_mbid += 1
-            track.mb_fetched_at = now
-        else:
-            try:
-                length = client.get_recording_length(recording_mbid)
-            except MusicBrainzError:
-                result.failed += 1
-                length = None
-                failed = True
-            else:
-                failed = False
-            if not failed:
-                track.mb_fetched_at = now
-                if length and length > 0:
-                    track.duration_ms = length
-                    track.duration_source = "musicbrainz"
-                    result.updated += 1
+            if not track.recording_mbid:
+                if force or track.mb_fetched_at is None:
+                    track.mb_fetched_at = now
+                result.without_mbid += 1
+            elif force or track.mb_fetched_at is None:
+                try:
+                    length = client.get_recording_length(track.recording_mbid)
+                except (MusicBrainzError, DurationProviderError):
+                    had_error = True
                 else:
-                    result.no_length += 1
+                    track.mb_fetched_at = now
+                    length_ms = _positive_int(length)
+                    if length_ms is not None:
+                        found = length_ms
+                        found_source = "musicbrainz"
+                    else:
+                        result.no_length += 1
 
-        if index % 10 == 0:
+        # 2. Deezer: album tracklist first (one lookup covers every track of the album),
+        # then strict track search.
+        if found is None and deezer is not None:
+            try:
+                deezer_ms: int | None = None
+                if album_name:
+                    deezer_ms = deezer.album_durations(artist_name, album_name).get(
+                        match_key(track_name)
+                    )
+                if deezer_ms is None:
+                    deezer_ms = deezer.search_track_duration(artist_name, track_name)
+            except DurationProviderError:
+                had_error = True
+            else:
+                if deezer_ms is not None and deezer_ms > 0:
+                    found = int(deezer_ms)
+                    found_source = "deezer"
+
+        # 3. iTunes Search API: strict matching on trackName / artistName / trackTimeMillis.
+        if found is None and itunes is not None:
+            try:
+                itunes_ms = itunes.lookup_duration(artist_name, track_name, album_name=album_name)
+            except DurationProviderError:
+                had_error = True
+            else:
+                if itunes_ms is not None and itunes_ms > 0:
+                    found = int(itunes_ms)
+                    found_source = "itunes"
+
+        if found is not None:
+            track.duration_ms = found
+            track.duration_source = found_source
+            track.duration_checked_at = now
+            result.updated += 1
+            if found_source == "musicbrainz":
+                result.from_musicbrainz += 1
+            elif found_source == "deezer":
+                result.from_deezer += 1
+            elif found_source == "itunes":
+                result.from_itunes += 1
+        elif had_error:
+            if not original_exact:
+                result.failed += 1
+        else:
+            track.duration_checked_at = now
+            if not original_exact:
+                track.duration_ms = None
+                track.duration_source = None
+                result.unresolved += 1
+
+        if index % _DURATION_COMMIT_EVERY == 0:
             session.commit()
         if progress is not None:
-            progress(index, len(rows), track_name)
+            progress(index, total_work, track_name)
 
     session.commit()
     return result

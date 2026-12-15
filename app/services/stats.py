@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime, timedelta
+from statistics import median
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -99,6 +100,7 @@ class YearStats:
     total_scrobbles: int
     listening_time_ms: int
     estimated_scrobbles: int
+    duration_coverage: float
     unique_artists: int
     unique_albums: int
     unique_tracks: int
@@ -156,6 +158,7 @@ def compute_year_stats(
     durations: Mapping[str, int],
     artist_genres: Mapping[str, Sequence[str]],
     default_duration_ms: int,
+    artist_medians: Mapping[str, int] | None = None,
     now: datetime | None = None,
 ) -> YearStats:
     generated_at = ensure_utc(now) if now is not None else datetime.now(UTC)
@@ -214,12 +217,21 @@ def compute_year_stats(
     def genres_for(ak: str) -> list[str]:
         return [str(genre) for genre in (artist_genres.get(ak) or []) if genre]
 
+    def estimated_duration_for_artist(ak: str) -> int:
+        # Unresolved tracks fall back to the artist's median exact duration (if any),
+        # then to the global default. Both are still reported as estimated.
+        if artist_medians:
+            artist_median = artist_medians.get(ak)
+            if artist_median is not None and artist_median > 0:
+                return int(artist_median)
+        return default_duration_ms
+
     def duration_for(record: ScrobbleRecord) -> tuple[int, bool]:
         tk = track_key(record.artist_name, record.track_name)
         exact = durations.get(tk)
         if exact is not None and exact > 0:
             return int(exact), True
-        return default_duration_ms, False
+        return estimated_duration_for_artist(artist_key(record.artist_name)), False
 
     # Listening time
     listening_time_ms = 0
@@ -229,6 +241,7 @@ def compute_year_stats(
         listening_time_ms += duration_ms
         if not exact:
             estimated_scrobbles += 1
+    duration_coverage = (total - estimated_scrobbles) / total if total else 0.0
 
     # Top artists
     top_artist_keys = sorted(
@@ -280,7 +293,7 @@ def compute_year_stats(
             duration_ms = int(exact_duration)
             estimated = False
         else:
-            duration_ms = default_duration_ms
+            duration_ms = estimated_duration_for_artist(track_artists[tk])
             estimated = True
         top_tracks.append(
             TopTrack(
@@ -460,6 +473,7 @@ def compute_year_stats(
         total_scrobbles=total,
         listening_time_ms=listening_time_ms,
         estimated_scrobbles=estimated_scrobbles,
+        duration_coverage=duration_coverage,
         unique_artists=len(artist_counts),
         unique_albums=len(album_counts),
         unique_tracks=len(track_counts),
@@ -526,6 +540,20 @@ def load_durations(session: Session) -> dict[str, int]:
     return {key: int(duration) for key, duration in rows if duration and duration > 0}
 
 
+def load_artist_median_durations(session: Session) -> dict[str, int]:
+    """Median exact track duration per artist, used as the estimated fallback."""
+    rows = session.execute(
+        select(TrackMeta.artist_name, TrackMeta.duration_ms).where(
+            TrackMeta.duration_ms.is_not(None)
+        )
+    ).all()
+    by_artist: dict[str, list[int]] = defaultdict(list)
+    for artist_name, duration in rows:
+        if duration and duration > 0:
+            by_artist[artist_key(artist_name)].append(int(duration))
+    return {key: int(round(median(values))) for key, values in by_artist.items() if values}
+
+
 def load_artist_genres(session: Session) -> dict[str, list[str]]:
     rows = session.execute(select(Artist.artist_key, Artist.genres)).all()
     return {key: [str(genre) for genre in (genres or [])] for key, genres in rows}
@@ -547,6 +575,7 @@ def get_year_stats(
         tz_name=settings.rewind_timezone,
         durations=load_durations(session),
         artist_genres=load_artist_genres(session),
+        artist_medians=load_artist_median_durations(session),
         default_duration_ms=settings.default_track_duration_ms,
         now=now,
     )
@@ -582,6 +611,7 @@ def get_dashboard_stats(
         tz_name=settings.rewind_timezone,
         durations=load_durations(session),
         artist_genres=load_artist_genres(session),
+        artist_medians=load_artist_median_durations(session),
         default_duration_ms=settings.default_track_duration_ms,
         now=now,
     )

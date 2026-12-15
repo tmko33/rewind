@@ -1,4 +1,5 @@
 {% set top_plays = stats.top_artist.plays if stats.top_artist else 1 %}
+{% set exact_pct = ((stats.duration_coverage * 100) | round(0) | int) if stats.total_scrobbles else 0 %}
 {% set user_qs = '&user=' ~ (user_name | urlencode) if request.query_params.get('user') else '' %}
 <section id="dashboard" class="dashboard" data-year="{{ stats.year }}">
   <header class="hero">
@@ -66,10 +67,10 @@
       <span class="stat-label">Listening time</span>
       <strong class="stat-value">{{ stats.listening_time_ms | duration }}</strong>
       <span class="stat-foot">
-        {% if stats.estimated_scrobbles %}
-          ≈ {{ stats.estimated_scrobbles | number }} estimated plays
+        {% if stats.total_scrobbles %}
+          exact for {{ exact_pct }}% of scrobbles
         {% else %}
-          exact durations
+          no plays yet
         {% endif %}
       </span>
     </article>
@@ -353,7 +354,7 @@
   </section>
 
   <p class="dashboard-foot">
-    Listening time is estimated for {{ stats.estimated_scrobbles | number }} of {{ stats.total_scrobbles | number }} scrobbles using a default track length. Times shown in {{ stats.timezone }}.
+    Listening time is the sum of each track's length: exact for {{ exact_pct }}% of {{ stats.total_scrobbles | number }} scrobbles. The rest use the artist's median exact duration (or a 3:30 fallback when the artist has none). Times shown in {{ stats.timezone }}.
   </p>
   <script type="application/json" id="rewind-chart-data">{{ chart_data | tojson }}</script>
   {% endif %}

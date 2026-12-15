@@ -183,13 +183,11 @@ def insert_scrobbles(
         else:
             if recording_mbid and not track.recording_mbid:
                 track.recording_mbid = recording_mbid
-            if (
-                duration_ms
-                and track.duration_source != "musicbrainz"
-                and (
-                    track.duration_ms is None
-                    or track.duration_source not in ("demo", "musicbrainz")
-                )
+            if duration_ms and track.duration_source not in (
+                "demo",
+                "musicbrainz",
+                "deezer",
+                "itunes",
             ):
                 track.duration_ms = duration_ms
                 track.duration_source = source

@@ -78,6 +78,7 @@ class TrackMeta(Base):
     duration_ms: Mapped[int | None] = mapped_column(Integer)
     duration_source: Mapped[str | None] = mapped_column(String(32))
     mb_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    duration_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
     )

@@ -51,6 +51,8 @@ def test_dashboard_renders_full_page(client: TestClient) -> None:
     assert 'id="monthlyChart"' in html
     assert 'id="hourChart"' in html
     assert "You press play most on" in html
+    assert "exact for 100% of scrobbles" in html
+    assert "sum of each track's length" in html
     assert "p3r-hero.jpg" in html
     assert 'hx-get="/?year=2025"' in html
     assert "/static/css/app.css" in html
@@ -114,6 +116,7 @@ def test_api_stats_endpoint(client: TestClient) -> None:
     payload = response.json()
     assert payload["year"] == 2026
     assert payload["total_scrobbles"] > 0
+    assert payload["duration_coverage"] == 1.0
     assert payload["top_artist"]["name"]
     assert payload["genres"]
     assert isinstance(payload["generated_at"], str)

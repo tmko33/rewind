@@ -37,7 +37,10 @@ class Settings(BaseSettings):
     user_agent: str = "Rewind/0.1 (+https://github.com/tmko33/rewind)"
 
     default_track_duration_ms: int = 210_000
+    # MusicBrainz is slow (1 req/s), so only the most played tracks are resolved there.
     top_tracks_duration_limit: int = 300
+    # Default batch size for `rewind enrich` when resolving missing durations.
+    duration_batch_limit: int = 300
     top_artists_genre_limit: int = 150
     top_artists_per_year_limit: int = 20
 

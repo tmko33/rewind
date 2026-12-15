@@ -18,7 +18,7 @@
 Since December 2026, reading from the Last.fm API requires a Last.fm Pro subscription; only scrobbling stays free. Rewind is built on open data instead:
 
 - **ListenBrainz** is the source of truth for listens. It has a free API, and its official [Export API](https://listenbrainz.readthedocs.io/en/latest/users/api/export.html) gives you your full history as a ZIP of JSONL files.
-- **MusicBrainz** enriches artists with genres and recordings with exact durations (1 request/second, cached locally).
+- **MusicBrainz** enriches artists with genres and top tracks with exact durations (1 request/second, cached locally). Tracks outside that top are resolved through **Deezer** (album tracklists / track search) and **iTunes Search**.
 - You can also backfill from a **Last.fm CSV export**; deduplication works across sources.
 
 Rewind reads recent listens without a token for public ListenBrainz profiles. Only the full-history export needs a ListenBrainz user token.
@@ -32,7 +32,8 @@ Rewind reads recent listens without a token for public ListenBrainz profiles. On
 - **Listening clock**: clear hourly bar chart plus a weekday breakdown, with a plain-language peak sentence ("You press play most on Sat around 20:00").
 - **Persona 3 Reload-inspired interface**: cobalt/cyan palette, angular cut panels, condensed italic display type, the key art as hero, and playfully skewed accents. No blurry gradient soup.
 - **Artist photos and album covers**: fetched once by `rewind images` and cached locally in `data/images/` (served from `/media`). Top artists get Deezer photos; album covers come from the Cover Art Archive (using ListenBrainz `caa_id` metadata), falling back to Deezer and iTunes. Missing artwork gracefully falls back to angular initial/note tiles.
-- MusicBrainz enrichment: genres for the top 150 artists overall **plus the top 20 of each year**, with name-variant matching (e.g. `東京酒吐座(Tokyo Shoegazer)` → `Tokyo Shoegazer`). When MusicBrainz has no genres/tags for an artist, an iTunes album-genre fallback fills the tag. Exact durations for the top 300 tracks; remaining tracks use a clearly labelled estimated duration.
+- MusicBrainz enrichment: genres for the top 150 artists overall **plus the top 20 of each year**, with name-variant matching (e.g. `東京酒吐座(Tokyo Shoegazer)` → `Tokyo Shoegazer`). When MusicBrainz has no genres/tags for an artist, an iTunes album-genre fallback fills the tag.
+- **Exact durations at scale:** ListenBrainz listen metadata first, then MusicBrainz for the top 300 tracks (1 req/s), then Deezer (album tracklist first, strict track search as fallback) and iTunes Search with strict artist/title matching. `rewind enrich --all-durations` backfills every unresolved track in resumable batches. Anything still unresolved is estimated from the artist's median exact duration (or 3:30 if the artist has none) and clearly labelled; the dashboard shows **“exact for X% of scrobbles”**.
 - Share cards rendered to PNG with Playwright using the installed **Microsoft Edge** (`channel="msedge"`): 1080×1920 story cards and a 1200×630 Open Graph card, with the same P3R-inspired visual language. No Chromium download needed.
 - HTMX year switching with partial swaps; Chart.js charts; JSON stats endpoint.
 - Postgres + Alembic, CLI, Docker Compose, pytest suite and GitHub Actions.
@@ -48,7 +49,8 @@ flowchart LR
     LB[ListenBrainz API<br/>Export ZIP + listens] --> SYNC[Sync + CSV import<br/>dedupe by fingerprint]
     CSV[Last.fm CSV export] --> SYNC
     SYNC --> DB[(PostgreSQL<br/>scrobbles / artists / tracks / sync_state)]
-    MB[MusicBrainz API<br/>genres + durations] --> ENRICH[Enrichment<br/>1 req/s + cache]
+    MB[MusicBrainz API<br/>genres + top durations] --> ENRICH[Enrichment<br/>rate-limited + cached]
+    DZ[Deezer + iTunes Search<br/>remaining durations] --> ENRICH
     ENRICH --> DB
     DB --> STATS[Stats service<br/>year, streaks, sessions, genres]
     STATS --> WEB[FastAPI + HTMX dashboard]
@@ -99,10 +101,11 @@ docker compose exec app rewind seed-demo --reset
    ```bash
    rewind export     # full history via the Export API (polling can take a minute)
    rewind sync       # incremental: recent listens (no token needed for public profiles)
-   rewind enrich     # MusicBrainz genres + durations (1 req/s, cached; can take minutes)
+   rewind enrich     # genres + durations (next 300 unresolved tracks; cached, resumable)
+   rewind enrich --all-durations   # optional: backfill every track missing an exact length
    rewind images     # artist photos + album covers into data/images/ (cached, resumable)
    ```
-   If you imported listens before genre enrichment improved, run `rewind enrich --retry-empty` to retry artists whose genre lookup previously came back empty. `rewind images` automatically reads Cover Art Archive ids from the newest export ZIP in `data/exports/`.
+   `rewind enrich --all-durations` is resumable and safe to re-run: every checked track is marked so the next run continues where the last one stopped. It can take a while on large libraries (Deezer/iTunes are rate-limited on purpose). If you imported listens before genre enrichment improved, run `rewind enrich --retry-empty` to retry artists whose genre lookup previously came back empty. `rewind images` automatically reads Cover Art Archive ids from the newest export ZIP in `data/exports/`.
 5. Explore:
    ```bash
    rewind stats --year 2026
@@ -140,7 +143,7 @@ Timestamps can be Unix seconds or milliseconds, ISO-8601, or formats such as `15
 | `rewind export` | Full-history import through the ListenBrainz Export API (requires `LISTENBRAINZ_TOKEN`). |
 | `rewind sync` | Incremental sync of recent listens; stops at the last stored timestamp. `--max-pages` caps a large gap. |
 | `rewind import-lastfm FILE` | Import a Last.fm CSV export. |
-| `rewind enrich` | Fetch MusicBrainz genres (top artists overall + top artists of each year, with an iTunes fallback) and exact durations (top tracks). `--no-genres`, `--no-durations`, `--genres-limit`, `--durations-limit`, `--retry-empty`, `--force`. |
+| `rewind enrich` | Fetch MusicBrainz genres (top artists overall + top artists of each year, with an iTunes fallback) and exact durations (MusicBrainz top tracks → Deezer → iTunes). Resolves the next 300 unresolved tracks by default; `--all-durations` backfills all of them. `--no-genres`, `--no-durations`, `--genres-limit`, `--durations-limit`, `--retry-empty`, `--force`. |
 | `rewind images` | Populate the local media cache (`data/images/`): artist photos (Deezer) and album covers (Cover Art Archive → Deezer → iTunes). `--artists-limit`, `--per-year-limit`, `--albums-limit`, `--force`. |
 | `rewind stats` | Print a year summary; `--json` prints the full stats payload. |
 | `rewind seed-demo` | Deterministic synthetic history (2 years by default, `--years`, `--reset`). |
@@ -161,13 +164,14 @@ Every command accepts `--user` where it makes sense; otherwise `REWIND_USER` is 
 | `LISTENBRAINZ_SYNC_MAX_PAGES` | `10` | Safety cap for incremental sync; use `export` for big gaps. |
 | `LISTENBRAINZ_EXPORT_POLL_SECONDS` | `30` | Initial export poll delay (API recommends ≥30s, then grows to 120s). |
 | `MUSICBRAINZ_SLEEP_SECONDS` | `1.1` | MusicBrainz rate limit is 1 request/second. |
-| `DEFAULT_TRACK_DURATION_MS` | `210000` | Fallback duration for tracks without exact metadata. |
+| `DEFAULT_TRACK_DURATION_MS` | `210000` | Last-resort duration (3:30) when neither exact metadata nor an artist median exists. |
 | `TOP_ARTISTS_GENRE_LIMIT` | `150` | Top artists (all-time) considered for genre enrichment. |
 | `TOP_ARTISTS_PER_YEAR_LIMIT` | `20` | Top artists of each year also considered for genres/photos. |
-| `TOP_TRACKS_DURATION_LIMIT` | `300` | Top tracks considered for duration enrichment. |
+| `TOP_TRACKS_DURATION_LIMIT` | `300` | Most played tracks resolved through MusicBrainz (1 req/s). |
+| `DURATION_BATCH_LIMIT` | `300` | Unresolved tracks processed per `rewind enrich` run unless `--all-durations` is used. |
 | `CARDS_BROWSER_CHANNEL` | `msedge` | Playwright browser channel for share cards: installed Microsoft Edge. No browser download. |
-| `DEEZER_SLEEP_SECONDS` | `0.25` | Politeness pause between Deezer lookups in `rewind images`. |
-| `ITUNES_SLEEP_SECONDS` | `2.0` | Politeness pause between iTunes lookup/fallback requests. |
+| `DEEZER_SLEEP_SECONDS` | `0.25` | Politeness pause between Deezer lookups (`rewind images`, duration enrichment). |
+| `ITUNES_SLEEP_SECONDS` | `2.0` | Politeness pause between iTunes lookups (duration enrichment, genre fallback, covers). |
 | `IMAGES_DIR` | `data/images` | Local cache for downloaded artist photos and album covers (served from `/media`). |
 
 Optional card extras are installed with `pip install -e ".[cards]"`.
@@ -175,7 +179,7 @@ Optional card extras are installed with `pip install -e ".[cards]"`.
 ## How the stats are computed
 
 - **Year filter:** listens are stored in UTC and converted to `REWIND_TIMEZONE` before deciding whether they belong to the selected year, day, or hour. A listen at 02:00 UTC on Jan 1 belongs to the previous year in `America/Bogota`.
-- **Listening time:** exact duration comes from ListenBrainz metadata (`duration_ms`) when present and from MusicBrainz for the top `TOP_TRACKS_DURATION_LIMIT` tracks. Anything else uses `DEFAULT_TRACK_DURATION_MS` and is reported as estimated. The dashboard shows how many scrobbles were estimated.
+- **Listening time:** the sum of each track's length (not wall-clock playback time). Exact duration comes from ListenBrainz listen metadata (`duration_ms`) when present, then MusicBrainz for the top `TOP_TRACKS_DURATION_LIMIT` tracks, then Deezer (album tracklist before strict track search) and iTunes Search (`trackTimeMillis`, strict artist/title match). Tracks checked by all providers with no match are marked (`duration_checked_at`) and skipped on later runs. Anything unresolved is estimated from the artist's median exact duration, or `DEFAULT_TRACK_DURATION_MS` when the artist has none; both count as estimated. `duration_coverage` (shown as “exact for X% of scrobbles”) is the share of plays with an exact length.
 - **Sessions:** consecutive listens with a gap of more than 30 minutes start a new session. A session spans from the first listen to the end of its last track (exact or estimated duration).
 - **Streaks:** consecutive local calendar days with at least one scrobble, computed within the selected year.
 - **New artists:** artists whose first listen in your full history falls in the selected year. This is why the year-end view needs history from earlier years.
@@ -219,7 +223,7 @@ app/
 │   ├── ingest.py          # fingerprints, dedupe, upsert caches
 │   ├── sync.py            # incremental sync + CSV import
 │   ├── export.py          # export polling, download, ZIP import
-│   ├── enrich.py          # MusicBrainz client + genres/durations + iTunes genre fallback
+│   ├── enrich.py          # MusicBrainz genres/top durations + Deezer/iTunes duration chain + iTunes genre fallback
 │   ├── images.py          # Deezer/iTunes/Cover Art Archive fetcher + local media cache
 │   ├── stats.py           # pure year-stats computation + DB loaders
 │   ├── demo.py            # deterministic synthetic data
@@ -233,8 +237,8 @@ app/
         ├── js/app.js      # Chart.js setup (monthly, genres, hour clock)
         ├── img/           # Persona 3 Reload hero key art
         └── fonts/         # self-hosted Barlow / Barlow Condensed (OFL)
-alembic/                   # migrations 0001_initial, 0002_images
-tests/                     # 68 pytest tests
+alembic/                   # migrations 0001_initial, 0002_images, 0003_duration_checked_at
+tests/                     # 78 pytest tests
 ```
 
 ## Development

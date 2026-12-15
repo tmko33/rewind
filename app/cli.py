@@ -12,6 +12,8 @@ from app.db import session_scope
 from app.services.cards import render_cards
 from app.services.demo import seed_demo as run_seed_demo
 from app.services.enrich import (
+    DeezerDurationClient,
+    ITunesDurationClient,
     ITunesGenreFallback,
     MusicBrainzClient,
     enrich_durations,
@@ -206,20 +208,29 @@ def enrich_command(
     user: str | None = typer.Option(None, "--user", "-u", help="Username (default: REWIND_USER)."),
     genres: bool = typer.Option(True, "--genres/--no-genres", help="Enrich artist genres."),
     durations: bool = typer.Option(
-        True, "--durations/--no-durations", help="Enrich top-track durations."
+        True,
+        "--durations/--no-durations",
+        help="Resolve exact track durations (MusicBrainz, Deezer, iTunes).",
     ),
     genres_limit: int | None = typer.Option(
         None, "--genres-limit", help="Top artists to consider (default: 150)."
     ),
     durations_limit: int | None = typer.Option(
-        None, "--durations-limit", help="Top tracks to consider (default: 300)."
+        None,
+        "--durations-limit",
+        help="Maximum unresolved tracks to resolve in this run (default: 300).",
+    ),
+    all_durations: bool = typer.Option(
+        False,
+        "--all-durations",
+        help="Backfill every track missing an exact duration (ignores --durations-limit).",
     ),
     force: bool = typer.Option(False, "--force", help="Refetch values that are already cached."),
     retry_empty: bool = typer.Option(
         False, "--retry-empty", help="Retry artists whose previous lookup returned no genres."
     ),
 ) -> None:
-    """Enrich genres and top-track durations with MusicBrainz (1 request/second)."""
+    """Enrich genres (MusicBrainz) and exact track durations (MusicBrainz -> Deezer -> iTunes)."""
     settings = get_settings()
     user_name = _resolve_user(user)
 
@@ -238,6 +249,24 @@ def enrich_command(
             sleep_seconds=settings.itunes_sleep_seconds,
         )
         if genres
+        else None
+    )
+    deezer_client = (
+        DeezerDurationClient(
+            user_agent=settings.user_agent,
+            timeout=settings.request_timeout_seconds,
+            sleep_seconds=settings.deezer_sleep_seconds,
+        )
+        if durations
+        else None
+    )
+    itunes_client = (
+        ITunesDurationClient(
+            user_agent=settings.user_agent,
+            timeout=settings.request_timeout_seconds,
+            sleep_seconds=settings.itunes_sleep_seconds,
+        )
+        if durations
         else None
     )
     try:
@@ -275,28 +304,46 @@ def enrich_command(
                         f"{genre_result.failed} failed."
                     )
                 if durations:
-                    total = durations_limit or settings.top_tracks_duration_limit
-                    typer.echo(f"Enriching durations for up to {total} tracks...")
+                    batch_limit = (
+                        None
+                        if all_durations
+                        else (durations_limit or settings.duration_batch_limit)
+                    )
+                    scope = (
+                        "all tracks missing an exact length"
+                        if batch_limit is None
+                        else f"up to {batch_limit} tracks missing an exact length"
+                    )
+                    typer.echo(f"Enriching durations for {scope}...")
                     duration_result = enrich_durations(
                         session,
                         user_name,
                         client,
-                        limit=total,
+                        deezer=deezer_client,
+                        itunes=itunes_client,
+                        limit=batch_limit,
+                        musicbrainz_limit=settings.top_tracks_duration_limit,
                         force=force,
                         progress=duration_progress,
                     )
                     typer.echo(
-                        f"Durations: {duration_result.updated} updated, "
-                        f"{duration_result.skipped_cached} cached, "
-                        f"{duration_result.without_mbid} without MBID, "
-                        f"{duration_result.no_length} without length, "
-                        f"{duration_result.failed} failed."
+                        f"Durations: {duration_result.updated} updated "
+                        f"(MusicBrainz {duration_result.from_musicbrainz}, "
+                        f"Deezer {duration_result.from_deezer}, "
+                        f"iTunes {duration_result.from_itunes}), "
+                        f"{duration_result.unresolved} without match, "
+                        f"{duration_result.failed} failed, "
+                        f"{duration_result.skipped_cached} cached."
                     )
     except Exception as exc:  # noqa: BLE001 - CLI boundary
         _fail(exc)
     finally:
         if genre_fallback is not None:
             genre_fallback.close()
+        if deezer_client is not None:
+            deezer_client.close()
+        if itunes_client is not None:
+            itunes_client.close()
 
 
 @app.command("images")
@@ -419,7 +466,7 @@ def stats_command(
     typer.echo(f"  Scrobbles: {stats.total_scrobbles:,} across {stats.active_days} active days")
     typer.echo(
         f"  Listening time: {stats.listening_time_ms / 3_600_000:,.1f} h "
-        f"(estimated for {stats.estimated_scrobbles:,} scrobbles)"
+        f"(exact for {stats.duration_coverage * 100:.1f}% of scrobbles)"
     )
     if stats.top_artist:
         typer.echo(f"  Top artist: {stats.top_artist.name} ({stats.top_artist.plays} plays)")

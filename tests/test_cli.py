@@ -37,6 +37,16 @@ def test_cli_subcommand_help() -> None:
     assert "--user" in output
 
 
+def test_cli_enrich_help_lists_all_durations() -> None:
+    result = runner.invoke(
+        app, ["enrich", "--help"], env={"NO_COLOR": "1", "COLUMNS": "200", "TERM": "dumb"}
+    )
+    assert result.exit_code == 0
+    output = ANSI_RE.sub("", result.output)
+    assert "--all-durations" in output
+    assert "--durations-limit" in output
+
+
 def test_cli_export_without_token_exits_with_error(monkeypatch) -> None:
     from app.config import get_settings
 
