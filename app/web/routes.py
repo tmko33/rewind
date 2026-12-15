@@ -1,0 +1,103 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.templating import Jinja2Templates
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.db import get_db
+from app.services.cards import CARD_SPECS, render_card_html
+from app.services.stats import YearStats, get_dashboard_stats, get_year_stats, stats_to_dict
+from app.web.filters import MONTHS, WEEKDAYS, register_filters
+
+WEB_DIR = Path(__file__).resolve().parent
+templates = Jinja2Templates(directory=WEB_DIR / "templates")
+register_filters(templates.env)
+
+router = APIRouter()
+
+
+def _chart_payload(stats: YearStats) -> dict[str, Any]:
+    return {
+        "months": MONTHS,
+        "monthly": stats.monthly_counts,
+        "genres": [{"name": genre.name, "value": round(genre.weight, 2)} for genre in stats.genres],
+    }
+
+
+def _base_context(request: Request, stats: YearStats, user_name: str) -> dict[str, Any]:
+    year_tabs = list(stats.available_years)
+    if stats.has_data and stats.year not in year_tabs:
+        year_tabs = sorted({*year_tabs, stats.year}, reverse=True)
+    if stats.has_data:
+        description = (
+            f"{stats.total_scrobbles:,} scrobbles · {stats.unique_artists} artists · "
+            f"top artist: {stats.top_artist.name if stats.top_artist else '—'}"
+        )
+    else:
+        description = "Your year in music, self-hosted."
+    return {
+        "request": request,
+        "stats": stats,
+        "user_name": user_name,
+        "months": MONTHS,
+        "weekdays": WEEKDAYS,
+        "year_tabs": year_tabs,
+        "heatmap_max": max((max(row) for row in stats.weekday_hour), default=0) or 1,
+        "chart_data": _chart_payload(stats),
+        "og_title": f"Rewind {stats.year} · {user_name}",
+        "og_description": description,
+    }
+
+
+@router.get("/", response_class=HTMLResponse)
+def dashboard(
+    request: Request,
+    year: int | None = Query(default=None),
+    user: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> HTMLResponse:
+    settings = get_settings()
+    user_name = (user or settings.rewind_user).strip()
+    stats = get_dashboard_stats(db, user_name, year, settings)
+    context = _base_context(request, stats, user_name)
+    if request.headers.get("HX-Request") == "true":
+        return templates.TemplateResponse(request, "partials/dashboard.html", context)
+    return templates.TemplateResponse(request, "dashboard.html", context)
+
+
+@router.get("/cards/{year}/{template_name}", response_class=HTMLResponse)
+def card_preview(
+    year: int,
+    template_name: str,
+    user: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> HTMLResponse:
+    if template_name not in CARD_SPECS:
+        raise HTTPException(status_code=404, detail="Unknown card template")
+    settings = get_settings()
+    user_name = (user or settings.rewind_user).strip()
+    stats = get_year_stats(db, user_name, year, settings)
+    return HTMLResponse(render_card_html(stats, template_name))
+
+
+@router.get("/api/stats/{year}")
+def stats_api(
+    year: int,
+    user: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    settings = get_settings()
+    user_name = (user or settings.rewind_user).strip()
+    stats = get_year_stats(db, user_name, year, settings)
+    return JSONResponse(stats_to_dict(stats))
+
+
+@router.get("/healthz")
+@router.get("/health", include_in_schema=False)
+def healthz() -> dict[str, str]:
+    return {"status": "ok"}

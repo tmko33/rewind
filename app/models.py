@@ -1,0 +1,69 @@
+from datetime import datetime
+
+from sqlalchemy import JSON, DateTime, Index, Integer, String, UniqueConstraint, func
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db import Base
+
+
+class Scrobble(Base):
+    __tablename__ = "scrobbles"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    listened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    artist_name: Mapped[str] = mapped_column(String(512), nullable=False)
+    artist_mbid: Mapped[str | None] = mapped_column(String(64))
+    album_name: Mapped[str | None] = mapped_column(String(512))
+    track_name: Mapped[str] = mapped_column(String(512), nullable=False)
+    recording_mbid: Mapped[str | None] = mapped_column(String(64))
+    source: Mapped[str] = mapped_column(String(32), nullable=False, default="listenbrainz")
+    fingerprint: Mapped[str] = mapped_column(String(40), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    __table_args__ = (
+        UniqueConstraint("fingerprint", name="uq_scrobbles_fingerprint"),
+        Index("ix_scrobbles_user_listened", "user_name", "listened_at"),
+        Index("ix_scrobbles_user_artist", "user_name", "artist_name"),
+    )
+
+
+class Artist(Base):
+    __tablename__ = "artists"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    artist_key: Mapped[str] = mapped_column(String(512), nullable=False, unique=True)
+    name: Mapped[str] = mapped_column(String(512), nullable=False)
+    mbid: Mapped[str | None] = mapped_column(String(64))
+    genres: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    genres_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+
+class TrackMeta(Base):
+    __tablename__ = "tracks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    track_key: Mapped[str] = mapped_column(String(1024), nullable=False, unique=True)
+    artist_name: Mapped[str] = mapped_column(String(512), nullable=False)
+    track_name: Mapped[str] = mapped_column(String(512), nullable=False)
+    recording_mbid: Mapped[str | None] = mapped_column(String(64))
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    duration_source: Mapped[str | None] = mapped_column(String(32))
+    mb_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+
+class SyncState(Base):
+    __tablename__ = "sync_state"
+
+    user_name: Mapped[str] = mapped_column(String(128), primary_key=True)
+    last_listened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_source: Mapped[str | None] = mapped_column(String(32))

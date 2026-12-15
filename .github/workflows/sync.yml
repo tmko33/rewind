@@ -1,0 +1,50 @@
+name: Nightly sync
+
+on:
+  schedule:
+    - cron: "0 5 * * *"
+  workflow_dispatch:
+    inputs:
+      full_export:
+        description: "Import full history via the ListenBrainz Export API first"
+        type: boolean
+        default: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      REWIND_USER: ${{ vars.REWIND_USER }}
+      REWIND_TIMEZONE: ${{ vars.REWIND_TIMEZONE || 'UTC' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install .
+
+      - name: Check configuration
+        run: |
+          test -n "$DATABASE_URL" || { echo "Missing DATABASE_URL secret"; exit 1; }
+          test -n "$REWIND_USER" || { echo "Missing REWIND_USER repository variable"; exit 1; }
+
+      - name: Migrate database
+        run: alembic upgrade head
+
+      - name: Full history export (manual trigger only)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.full_export }}
+        run: rewind export
+        env:
+          LISTENBRAINZ_TOKEN: ${{ secrets.LISTENBRAINZ_TOKEN }}
+
+      - name: Incremental sync
+        run: rewind sync
+
+      - name: Enrich new artists and tracks with MusicBrainz
+        run: rewind enrich

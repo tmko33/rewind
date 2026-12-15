@@ -1,0 +1,322 @@
+{% set top_plays = stats.top_artist.plays if stats.top_artist else 1 %}
+<section id="dashboard" class="dashboard" data-year="{{ stats.year }}">
+  <header class="masthead">
+    <div class="masthead-copy">
+      <p class="eyebrow">Rewind · {{ user_name }} · {{ stats.timezone }}</p>
+      <h1>Your {{ stats.year }} <em>in music</em></h1>
+      <p class="lede">
+        {% if stats.has_data %}
+          A year of scrobbles, late nights and repeated tracks, pulled straight from your listening history.
+        {% else %}
+          No listening data recorded for {{ stats.year }} yet.
+        {% endif %}
+      </p>
+    </div>
+    {% if year_tabs %}
+    <nav class="year-tabs" aria-label="Choose a year">
+      {% for y in year_tabs %}
+      <a class="year-tab{% if y == stats.year %} is-active{% endif %}"
+         href="/?year={{ y }}"
+         hx-get="/?year={{ y }}"
+         hx-target="#dashboard"
+         hx-swap="outerHTML"
+         hx-push-url="true">{{ y }}</a>
+      {% endfor %}
+    </nav>
+    {% endif %}
+  </header>
+
+  {% if not stats.has_data %}
+    {% if stats.available_years %}
+    <div class="panel empty-panel">
+      <p class="eyebrow">Quiet year</p>
+      <h2>Nothing scrobbled in {{ stats.year }}</h2>
+      <p class="muted">Pick another year above and rewind.</p>
+    </div>
+    {% else %}
+    <div class="panel empty-panel onboarding">
+      <p class="eyebrow">Getting started</p>
+      <h2>No listening history yet</h2>
+      <p class="muted">Point Rewind at your data and refresh this page.</p>
+      <ol class="setup-steps">
+        <li>Set <code>REWIND_USER</code> and <code>REWIND_TIMEZONE</code> in <code>.env</code>.</li>
+        <li>Run <code>rewind export</code> once to import your full ListenBrainz history (needs <code>LISTENBRAINZ_TOKEN</code>).</li>
+        <li>Run <code>rewind sync</code> for new listens and <code>rewind enrich</code> for MusicBrainz genres and durations.</li>
+        <li>Or run <code>rewind seed-demo</code> and refresh to explore with synthetic data.</li>
+      </ol>
+    </div>
+    {% endif %}
+  {% else %}
+
+  <div class="hero-grid">
+    <article class="stat-card stat-card--primary">
+      <span class="stat-label">Scrobbles</span>
+      <strong class="stat-value">{{ stats.total_scrobbles | number }}</strong>
+      <span class="stat-foot">{{ stats.active_days }} active days</span>
+    </article>
+    <article class="stat-card">
+      <span class="stat-label">Listening time</span>
+      <strong class="stat-value">{{ stats.listening_time_ms | duration }}</strong>
+      <span class="stat-foot">
+        {% if stats.estimated_scrobbles %}
+          ≈ {{ stats.estimated_scrobbles | number }} estimated plays
+        {% else %}
+          exact durations
+        {% endif %}
+      </span>
+    </article>
+    <article class="stat-card">
+      <span class="stat-label">Artists</span>
+      <strong class="stat-value">{{ stats.unique_artists | number }}</strong>
+      <span class="stat-foot">{{ stats.unique_albums }} albums · {{ stats.unique_tracks }} tracks</span>
+    </article>
+    <article class="stat-card">
+      <span class="stat-label">Top genre</span>
+      <strong class="stat-value stat-value--text">{{ stats.top_genre | title if stats.top_genre else "—" }}</strong>
+      <span class="stat-foot">{{ (stats.genre_coverage * 100) | round(0) | int }}% of plays with genre data</span>
+    </article>
+  </div>
+
+  <div class="two-col">
+    <section class="panel">
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">Most played</p>
+          <h2>Top artists</h2>
+        </div>
+        <span class="section-note">by scrobbles</span>
+      </div>
+      <ol class="rank-list">
+        {% for artist in stats.top_artists %}
+        <li class="rank-item">
+          <span class="rank-index">{{ "%02d" | format(loop.index) }}</span>
+          <span class="avatar" aria-hidden="true">{{ artist.name[:1] | upper }}</span>
+          <div class="rank-main">
+            <div class="rank-line">
+              <strong>{{ artist.name }}</strong>
+              {% if artist.genre %}<span class="tag">{{ artist.genre | title }}</span>{% endif %}
+            </div>
+            <div class="bar"><span style="width: {{ (artist.plays / top_plays * 100) | round(1) }}%"></span></div>
+            <span class="rank-meta">{{ artist.plays | number }} plays · {{ (artist.share * 100) | round(1) }}%</span>
+          </div>
+        </li>
+        {% endfor %}
+      </ol>
+    </section>
+
+    <section class="panel">
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">On repeat</p>
+          <h2>Top tracks</h2>
+        </div>
+        <span class="section-note">plays · length</span>
+      </div>
+      <ol class="rank-list rank-list--tracks">
+        {% for track in stats.top_tracks %}
+        <li class="rank-item">
+          <span class="rank-index">{{ "%02d" | format(loop.index) }}</span>
+          <span class="track-badge" aria-hidden="true">♪</span>
+          <div class="rank-main">
+            <div class="rank-line"><strong>{{ track.track }}</strong></div>
+            <span class="rank-sub">{{ track.artist }}</span>
+            <span class="rank-meta">{{ track.plays }} plays · {{ track.duration_ms | track_duration }}{% if track.estimated %} (estimated){% endif %}</span>
+          </div>
+        </li>
+        {% endfor %}
+      </ol>
+    </section>
+  </div>
+
+  <div class="two-col two-col--charts">
+    <section class="panel chart-panel">
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">Through the year</p>
+          <h2>Monthly rhythm</h2>
+        </div>
+        <span class="section-note">scrobbles per month</span>
+      </div>
+      <div class="chart-box"><canvas id="monthlyChart" aria-label="Scrobbles per month"></canvas></div>
+    </section>
+
+    <section class="panel chart-panel">
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">Sound</p>
+          <h2>Genre map</h2>
+        </div>
+        <span class="section-note">{{ (stats.genre_coverage * 100) | round(0) | int }}% coverage</span>
+      </div>
+      {% if stats.genres %}
+      <div class="chart-box"><canvas id="genreChart" aria-label="Top genres"></canvas></div>
+      {% else %}
+      <p class="muted chart-empty">No genre data yet. Run <code>rewind enrich</code> to pull genres from MusicBrainz.</p>
+      {% endif %}
+    </section>
+  </div>
+
+  <section class="panel">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">Rhythm</p>
+        <h2>Listening clock</h2>
+      </div>
+      <span class="section-note">
+        {% if stats.busiest_weekday is not none %}Peak: {{ stats.busiest_weekday | weekday }} · {{ stats.busiest_hour | hour }}{% endif %}
+      </span>
+    </div>
+    <div class="heatmap-wrap">
+      <div class="heatmap-row heatmap-row--labels">
+        <span class="heatmap-day"></span>
+        {% for hour in range(24) %}
+        <span class="heatmap-hour">{{ "%02d" | format(hour) if hour % 3 == 0 else "" }}</span>
+        {% endfor %}
+      </div>
+      {% for row in stats.weekday_hour %}
+        {% set day_index = loop.index0 %}
+        <div class="heatmap-row">
+          <span class="heatmap-day">{{ weekdays[day_index] }}</span>
+          {% for count in row %}
+          <span class="heat-cell{% if count == 0 %} is-empty{% endif %}"
+                style="--alpha: {{ (count / heatmap_max) | round(2) }}"
+                title="{{ weekdays[day_index] }} {{ '%02d' | format(loop.index0) }}:00 — {{ count }} plays"></span>
+          {% endfor %}
+        </div>
+      {% endfor %}
+    </div>
+    <p class="panel-foot">Weekday × hour in {{ stats.timezone }}. Brighter cells mean more scrobbles.</p>
+  </section>
+
+  <section class="panel">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">Superlatives</p>
+        <h2>The year in moments</h2>
+      </div>
+      <span class="section-note">{{ stats.session_count | number }} listening sessions</span>
+    </div>
+    <div class="superlatives-grid">
+      <article class="superlative-card">
+        <span class="superlative-label">Busiest day</span>
+        <strong class="superlative-value">{{ stats.busiest_day | date_label }}</strong>
+        <span class="superlative-foot">{{ stats.busiest_day_count }} scrobbles</span>
+      </article>
+      <article class="superlative-card">
+        <span class="superlative-label">On repeat</span>
+        {% if stats.on_repeat and stats.on_repeat.plays > 1 %}
+        <strong class="superlative-value">{{ stats.on_repeat.track }}</strong>
+        <span class="superlative-foot">{{ stats.on_repeat.artist }} · {{ stats.on_repeat.plays }}× on {{ stats.on_repeat.day | date_label }}</span>
+        {% else %}
+        <strong class="superlative-value">—</strong>
+        <span class="superlative-foot">no track repeated in a day</span>
+        {% endif %}
+      </article>
+      <article class="superlative-card">
+        <span class="superlative-label">Longest streak</span>
+        <strong class="superlative-value">{{ stats.longest_streak }} days</strong>
+        <span class="superlative-foot">
+          {% if stats.longest_streak_start %}{{ stats.longest_streak_start | date_label }} → {{ stats.longest_streak_end | date_label }}{% else %}no streak yet{% endif %}
+        </span>
+      </article>
+      <article class="superlative-card">
+        <span class="superlative-label">Longest session</span>
+        <strong class="superlative-value">{{ stats.longest_session_minutes }} min</strong>
+        <span class="superlative-foot">{{ stats.longest_session_start | datetime_label }}</span>
+      </article>
+      <article class="superlative-card">
+        <span class="superlative-label">New artists</span>
+        <strong class="superlative-value">{{ stats.new_artists_count | number }}</strong>
+        <span class="superlative-foot">discovered in {{ stats.year }}</span>
+      </article>
+      <article class="superlative-card">
+        <span class="superlative-label">First scrobble</span>
+        {% if stats.first_scrobble %}
+        <strong class="superlative-value">{{ stats.first_scrobble.track }}</strong>
+        <span class="superlative-foot">{{ stats.first_scrobble.artist }} · {{ stats.first_scrobble.played_at | datetime_label }}</span>
+        {% else %}
+        <strong class="superlative-value">—</strong>
+        {% endif %}
+      </article>
+    </div>
+  </section>
+
+  <div class="two-col">
+    <section class="panel">
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">Albums</p>
+          <h2>Top albums</h2>
+        </div>
+        <span class="section-note">by scrobbles</span>
+      </div>
+      <ol class="compact-list">
+        {% for album in stats.top_albums %}
+        <li>
+          <span class="compact-rank">{{ "%02d" | format(loop.index) }}</span>
+          <div class="compact-main">
+            <strong>{{ album.album }}</strong>
+            <span class="muted">{{ album.artist }}</span>
+          </div>
+          <span class="compact-plays">{{ album.plays }} plays</span>
+        </li>
+        {% endfor %}
+      </ol>
+    </section>
+
+    <section class="panel">
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">Fresh ears</p>
+          <h2>New discoveries</h2>
+        </div>
+        <span class="section-note">{{ stats.new_artists_count }} new artists</span>
+      </div>
+      {% if stats.new_artists_top %}
+      <ol class="compact-list">
+        {% for artist in stats.new_artists_top %}
+        <li>
+          <span class="compact-rank">{{ "%02d" | format(loop.index) }}</span>
+          <div class="compact-main">
+            <strong>{{ artist.name }}</strong>
+            {% if artist.genre %}<span class="tag">{{ artist.genre | title }}</span>{% endif %}
+          </div>
+          <span class="compact-plays">{{ artist.plays }} plays</span>
+        </li>
+        {% endfor %}
+      </ol>
+      {% else %}
+      <p class="muted">No new artists this year — you stayed loyal.</p>
+      {% endif %}
+    </section>
+  </div>
+
+  <section class="panel">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">Month by month</p>
+        <h2>Artist of the month</h2>
+      </div>
+    </div>
+    <div class="months-grid">
+      {% for item in stats.artist_of_month %}
+      <div class="month-card{% if not item %} is-empty{% endif %}">
+        <span class="month-label">{{ months[loop.index0] }}</span>
+        {% if item %}
+        <strong>{{ item.artist }}</strong>
+        <span class="muted">{{ item.plays }} plays</span>
+        {% else %}
+        <strong>—</strong>
+        <span class="muted">quiet month</span>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <p class="dashboard-foot">
+    Listening time is estimated for {{ stats.estimated_scrobbles | number }} of {{ stats.total_scrobbles | number }} scrobbles using a default track length. Times shown in {{ stats.timezone }}.
+  </p>
+  <script type="application/json" id="rewind-chart-data">{{ chart_data | tojson }}</script>
+  {% endif %}
+</section>

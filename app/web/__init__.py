@@ -1,0 +1,1 @@
+"""FastAPI + HTMX web layer."""

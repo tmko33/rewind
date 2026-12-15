@@ -1,0 +1,186 @@
+from __future__ import annotations
+
+import hashlib
+import re
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models import Artist, Scrobble, TrackMeta
+from app.sources.base import ScrobblePayload
+
+_WHITESPACE = re.compile(r"\s+")
+_CHUNK_SIZE = 400
+
+
+def normalize_text(value: str) -> str:
+    return _WHITESPACE.sub(" ", value.strip()).casefold()
+
+
+def artist_key(name: str) -> str:
+    return normalize_text(name)
+
+
+def track_key(artist: str, track: str) -> str:
+    return f"{normalize_text(artist)}\x1f{normalize_text(track)}"
+
+
+def ensure_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
+def scrobble_fingerprint(user_name: str, listened_at: datetime, artist: str, track: str) -> str:
+    ts = int(ensure_utc(listened_at).timestamp())
+    raw = f"{user_name.casefold()}|{ts}|{normalize_text(artist)}|{normalize_text(track)}"
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()
+
+
+def _chunks(values: list[str], size: int = _CHUNK_SIZE) -> Iterator[list[str]]:
+    for start in range(0, len(values), size):
+        yield values[start : start + size]
+
+
+def _load_by(session: Session, model: Any, attr: str, keys: list[str]) -> dict[str, Any]:
+    found: dict[str, Any] = {}
+    column = getattr(model, attr)
+    for chunk in _chunks(keys):
+        for obj in session.scalars(select(model).where(column.in_(chunk))).all():
+            found[getattr(obj, attr)] = obj
+    return found
+
+
+@dataclass(slots=True)
+class IngestResult:
+    received: int = 0
+    inserted: int = 0
+    skipped: int = 0
+    artists_created: int = 0
+    tracks_created: int = 0
+
+    def merge(self, other: IngestResult) -> None:
+        self.received += other.received
+        self.inserted += other.inserted
+        self.skipped += other.skipped
+        self.artists_created += other.artists_created
+        self.tracks_created += other.tracks_created
+
+
+def insert_scrobbles(
+    session: Session,
+    user_name: str,
+    payloads: Iterable[ScrobblePayload],
+    *,
+    source: str,
+) -> IngestResult:
+    """Insert new scrobbles, deduplicating by fingerprint, and upsert artist/track caches."""
+    items = list(payloads)
+    result = IngestResult(received=len(items))
+    if not items:
+        return result
+
+    unique: dict[str, ScrobblePayload] = {}
+    for payload in items:
+        fingerprint = scrobble_fingerprint(
+            user_name, payload.listened_at, payload.artist_name, payload.track_name
+        )
+        unique.setdefault(fingerprint, payload)
+
+    existing_fps: set[str] = set()
+    for chunk in _chunks(list(unique.keys())):
+        existing_fps.update(
+            session.scalars(
+                select(Scrobble.fingerprint).where(Scrobble.fingerprint.in_(chunk))
+            ).all()
+        )
+
+    new_items = [(fp, payload) for fp, payload in unique.items() if fp not in existing_fps]
+    result.skipped = len(items) - len(new_items)
+    if not new_items:
+        return result
+
+    artist_info: dict[str, tuple[str, str | None]] = {}
+    track_info: dict[str, tuple[str, str, str | None, int | None]] = {}
+    for _, payload in new_items:
+        akey = artist_key(payload.artist_name)
+        artist_name = payload.artist_name.strip()
+        current_artist = artist_info.get(akey)
+        if current_artist is None or (current_artist[1] is None and payload.artist_mbid):
+            artist_info[akey] = (artist_name, payload.artist_mbid)
+
+        tkey = track_key(payload.artist_name, payload.track_name)
+        track_name = payload.track_name.strip()
+        current_track = track_info.get(tkey)
+        if current_track is None:
+            track_info[tkey] = (
+                artist_name,
+                track_name,
+                payload.recording_mbid,
+                payload.duration_ms,
+            )
+        else:
+            recording_mbid = current_track[2] or payload.recording_mbid
+            duration_ms = current_track[3] if current_track[3] is not None else payload.duration_ms
+            track_info[tkey] = (current_track[0], current_track[1], recording_mbid, duration_ms)
+
+    existing_artists = _load_by(session, Artist, "artist_key", list(artist_info.keys()))
+    for akey, (name, mbid) in artist_info.items():
+        artist = existing_artists.get(akey)
+        if artist is None:
+            session.add(Artist(artist_key=akey, name=name, mbid=mbid, genres=[]))
+            result.artists_created += 1
+        elif mbid and not artist.mbid:
+            artist.mbid = mbid
+
+    existing_tracks = _load_by(session, TrackMeta, "track_key", list(track_info.keys()))
+    for tkey, (artist_name, track_name, recording_mbid, duration_ms) in track_info.items():
+        track = existing_tracks.get(tkey)
+        if track is None:
+            session.add(
+                TrackMeta(
+                    track_key=tkey,
+                    artist_name=artist_name,
+                    track_name=track_name,
+                    recording_mbid=recording_mbid,
+                    duration_ms=duration_ms,
+                    duration_source=source if duration_ms else None,
+                )
+            )
+            result.tracks_created += 1
+        else:
+            if recording_mbid and not track.recording_mbid:
+                track.recording_mbid = recording_mbid
+            if (
+                duration_ms
+                and track.duration_source != "musicbrainz"
+                and (
+                    track.duration_ms is None
+                    or track.duration_source not in ("demo", "musicbrainz")
+                )
+            ):
+                track.duration_ms = duration_ms
+                track.duration_source = source
+
+    for fingerprint, payload in new_items:
+        session.add(
+            Scrobble(
+                user_name=user_name,
+                listened_at=ensure_utc(payload.listened_at),
+                artist_name=payload.artist_name.strip(),
+                artist_mbid=payload.artist_mbid,
+                album_name=payload.album_name.strip() if payload.album_name else None,
+                track_name=payload.track_name.strip(),
+                recording_mbid=payload.recording_mbid,
+                source=source,
+                fingerprint=fingerprint,
+            )
+        )
+
+    result.inserted = len(new_items)
+    session.flush()
+    return result
