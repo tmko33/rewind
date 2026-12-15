@@ -19,6 +19,7 @@ def test_cli_help_lists_commands() -> None:
         "sync",
         "import-lastfm",
         "enrich",
+        "refresh",
         "stats",
         "seed-demo",
         "cards",
@@ -45,6 +46,16 @@ def test_cli_enrich_help_lists_all_durations() -> None:
     output = ANSI_RE.sub("", result.output)
     assert "--all-durations" in output
     assert "--durations-limit" in output
+
+
+def test_cli_refresh_noop_flags() -> None:
+    result = runner.invoke(
+        app,
+        ["refresh", "--skip-sync", "--skip-enrich", "--skip-images"],
+        env={"NO_COLOR": "1", "COLUMNS": "200", "TERM": "dumb"},
+    )
+    assert result.exit_code == 0
+    assert "Refresh complete." in ANSI_RE.sub("", result.output)
 
 
 def test_cli_export_without_token_exits_with_error(monkeypatch) -> None:

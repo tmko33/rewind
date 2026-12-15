@@ -450,6 +450,247 @@ def images_command(
         fetcher.close()
 
 
+@app.command("refresh")
+def refresh_command(
+    user: str | None = typer.Option(None, "--user", "-u", help="Username (default: REWIND_USER)."),
+    full_export: bool = typer.Option(
+        False,
+        "--full-export",
+        help=(
+            "Import full history via the ListenBrainz Export API first (needs LISTENBRAINZ_TOKEN)."
+        ),
+    ),
+    all_durations: bool = typer.Option(
+        False,
+        "--all-durations",
+        help="Backfill every track missing an exact duration (ignores the batch limit).",
+    ),
+    durations_limit: int | None = typer.Option(
+        None, "--durations-limit", help="Maximum unresolved durations to resolve (default: 300)."
+    ),
+    max_pages: int | None = typer.Option(
+        None,
+        "--max-pages",
+        help="Maximum pages of 1000 listens for incremental sync (default: 10).",
+    ),
+    skip_sync: bool = typer.Option(False, "--skip-sync", help="Skip incremental sync."),
+    skip_enrich: bool = typer.Option(
+        False, "--skip-enrich", help="Skip genre and duration enrichment."
+    ),
+    skip_images: bool = typer.Option(
+        False, "--skip-images", help="Skip artist/album image refresh."
+    ),
+    retry_empty: bool = typer.Option(
+        True,
+        "--retry-empty/--no-retry-empty",
+        help="Retry artists whose previous genre lookup returned no genres.",
+    ),
+) -> None:
+    """Export/sync, enrich genres and durations, and refresh images in one command (cron/CI)."""
+    settings = get_settings()
+    user_name = _resolve_user(user)
+    failures = 0
+
+    if full_export:
+        typer.echo("Exporting full history from ListenBrainz...")
+        if not settings.listenbrainz_token:
+            typer.echo("Error: --full-export needs LISTENBRAINZ_TOKEN.", err=True)
+            raise typer.Exit(code=1)
+        try:
+            with ListenBrainzClient(
+                settings.listenbrainz_base_url,
+                settings.user_agent,
+                token=settings.listenbrainz_token,
+                timeout=settings.request_timeout_seconds,
+                page_size=settings.listenbrainz_page_size,
+                request_sleep=settings.listenbrainz_request_sleep,
+            ) as client:
+                with session_scope() as session:
+                    export_result = export_listenbrainz(
+                        session,
+                        client,
+                        user_name,
+                        workdir=settings.export_dir,
+                        poll_seconds=settings.listenbrainz_export_poll_seconds,
+                        max_poll_seconds=settings.listenbrainz_export_max_poll_seconds,
+                        progress=typer.echo,
+                    )
+            typer.echo(
+                f"Export #{export_result.export_id} ({export_result.action}): "
+                f"{export_result.ingest.inserted:,} new, {export_result.ingest.skipped:,} skipped."
+            )
+        except Exception as exc:  # noqa: BLE001 - continue with the remaining steps
+            typer.echo(f"Export failed: {exc}", err=True)
+            failures += 1
+
+    if not skip_sync:
+        typer.echo("Syncing recent listens...")
+        pages_limit = max_pages or settings.listenbrainz_sync_max_pages
+        if pages_limit < 1:
+            typer.echo("Error: --max-pages must be at least 1", err=True)
+            failures += 1
+        else:
+            try:
+                with ListenBrainzClient(
+                    settings.listenbrainz_base_url,
+                    settings.user_agent,
+                    timeout=settings.request_timeout_seconds,
+                    page_size=settings.listenbrainz_page_size,
+                    request_sleep=settings.listenbrainz_request_sleep,
+                ) as client:
+                    with session_scope() as session:
+                        sync_result = sync_listenbrainz(
+                            session,
+                            client,
+                            user_name,
+                            max_pages=pages_limit,
+                            progress=lambda page, fetched, inserted: typer.echo(
+                                f"  sync page {page}: {fetched:,} fetched, {inserted:,} new"
+                            ),
+                        )
+                typer.echo(
+                    f"Synced {sync_result.fetched:,} listens in {sync_result.pages} page(s): "
+                    f"{sync_result.inserted:,} new, {sync_result.skipped:,} skipped."
+                )
+                if sync_result.truncated:
+                    typer.echo(
+                        "Warning: reached --max-pages before catching up; use export or raise it.",
+                        err=True,
+                    )
+            except Exception as exc:  # noqa: BLE001
+                typer.echo(f"Sync failed: {exc}", err=True)
+                failures += 1
+
+    if not skip_enrich:
+        typer.echo("Enriching genres and durations...")
+        genre_fallback = ITunesGenreFallback(
+            settings.user_agent,
+            timeout=settings.request_timeout_seconds,
+            sleep_seconds=settings.itunes_sleep_seconds,
+        )
+        deezer_client = DeezerDurationClient(
+            user_agent=settings.user_agent,
+            timeout=settings.request_timeout_seconds,
+            sleep_seconds=settings.deezer_sleep_seconds,
+        )
+        itunes_client = ITunesDurationClient(
+            user_agent=settings.user_agent,
+            timeout=settings.request_timeout_seconds,
+            sleep_seconds=settings.itunes_sleep_seconds,
+        )
+        try:
+            with MusicBrainzClient(
+                settings.musicbrainz_base_url,
+                settings.user_agent,
+                timeout=settings.request_timeout_seconds,
+                sleep_seconds=settings.musicbrainz_sleep_seconds,
+            ) as client:
+                with session_scope() as session:
+                    genre_result = enrich_genres(
+                        session,
+                        user_name,
+                        client,
+                        limit=settings.top_artists_genre_limit,
+                        per_year_limit=settings.top_artists_per_year_limit,
+                        tz=settings.timezone,
+                        retry_empty=retry_empty,
+                        genre_fallback=genre_fallback,
+                    )
+                    typer.echo(
+                        f"Genres: {genre_result.updated} updated, "
+                        f"{genre_result.skipped_cached} cached, "
+                        f"{genre_result.no_genres} without genres, "
+                        f"{genre_result.failed} failed."
+                    )
+                    batch_limit = (
+                        None
+                        if all_durations
+                        else (durations_limit or settings.duration_batch_limit)
+                    )
+                    duration_result = enrich_durations(
+                        session,
+                        user_name,
+                        client,
+                        deezer=deezer_client,
+                        itunes=itunes_client,
+                        limit=batch_limit,
+                        musicbrainz_limit=settings.top_tracks_duration_limit,
+                    )
+                    typer.echo(
+                        f"Durations: {duration_result.updated} updated "
+                        f"(MusicBrainz {duration_result.from_musicbrainz}, "
+                        f"Deezer {duration_result.from_deezer}, "
+                        f"iTunes {duration_result.from_itunes}), "
+                        f"{duration_result.unresolved} without match, "
+                        f"{duration_result.failed} failed, "
+                        f"{duration_result.skipped_cached} cached."
+                    )
+        except Exception as exc:  # noqa: BLE001
+            typer.echo(f"Enrich failed: {exc}", err=True)
+            failures += 1
+        finally:
+            genre_fallback.close()
+            deezer_client.close()
+            itunes_client.close()
+
+    if not skip_images:
+        typer.echo("Refreshing artist photos and album covers...")
+        fetcher = ImageFetcher(
+            settings.user_agent,
+            timeout=settings.request_timeout_seconds,
+            deezer_sleep=settings.deezer_sleep_seconds,
+            itunes_sleep=settings.itunes_sleep_seconds,
+        )
+        try:
+            with session_scope() as session:
+                export_zips = (
+                    sorted(
+                        settings.export_dir.glob("listenbrainz-export-*.zip"),
+                        key=lambda path: path.stat().st_mtime,
+                        reverse=True,
+                    )
+                    if settings.export_dir.exists()
+                    else []
+                )
+                if export_zips:
+                    backfill_album_metadata_from_zip(session, export_zips[0])
+                artist_result = fetch_artist_images(
+                    session,
+                    user_name,
+                    fetcher,
+                    settings,
+                    limit=12,
+                    per_year_limit=10,
+                )
+                album_result = fetch_album_covers(
+                    session,
+                    user_name,
+                    fetcher,
+                    settings,
+                    limit=24,
+                    per_year_limit=10,
+                )
+                blob_result = sync_media_blobs(session, settings.images_dir)
+            typer.echo(
+                f"Artists: {artist_result.downloaded} downloaded, "
+                f"{artist_result.skipped_cached} cached, {artist_result.missing} without photo, "
+                f"{artist_result.failed} failed. Albums: {album_result.downloaded} downloaded, "
+                f"{album_result.skipped_cached} cached, {album_result.missing} without cover, "
+                f"{album_result.failed} failed. Media storage: {blob_result.uploaded} uploaded, "
+                f"{blob_result.unchanged} unchanged, {blob_result.missing_files} missing locally."
+            )
+        except Exception as exc:  # noqa: BLE001
+            typer.echo(f"Images failed: {exc}", err=True)
+            failures += 1
+        finally:
+            fetcher.close()
+
+    if failures:
+        typer.echo(f"Refresh finished with {failures} failed step(s).", err=True)
+        raise typer.Exit(code=1)
+    typer.echo("Refresh complete.")
+
+
 @app.command("stats")
 def stats_command(
     year: int | None = typer.Option(None, "--year", "-y", help="Year to summarise."),

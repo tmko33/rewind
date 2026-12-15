@@ -6,14 +6,22 @@ on:
   workflow_dispatch:
     inputs:
       full_export:
-        description: "Import full history via the ListenBrainz Export API first"
+        description: "Import full history via the ListenBrainz Export API first (needs LISTENBRAINZ_TOKEN)"
         type: boolean
         default: false
+      all_durations:
+        description: "Backfill every track missing an exact duration (can take a while)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: rewind-sync
+  cancel-in-progress: false
 
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 300
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       REWIND_USER: ${{ vars.REWIND_USER }}
@@ -37,14 +45,13 @@ jobs:
       - name: Migrate database
         run: alembic upgrade head
 
-      - name: Full history export (manual trigger only)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.full_export }}
-        run: rewind export
+      - name: Refresh data
         env:
           LISTENBRAINZ_TOKEN: ${{ secrets.LISTENBRAINZ_TOKEN }}
-
-      - name: Incremental sync
-        run: rewind sync
-
-      - name: Enrich new artists and tracks with MusicBrainz
-        run: rewind enrich
+          FULL_EXPORT: ${{ inputs.full_export }}
+          ALL_DURATIONS: ${{ inputs.all_durations }}
+        run: |
+          args=()
+          if [ "$FULL_EXPORT" = "true" ]; then args+=(--full-export); fi
+          if [ "$ALL_DURATIONS" = "true" ]; then args+=(--all-durations); fi
+          rewind refresh "${args[@]}"

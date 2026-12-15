@@ -147,6 +147,7 @@ Timestamps can be Unix seconds or milliseconds, ISO-8601, or formats such as `15
 | `rewind import-lastfm FILE` | Import a Last.fm CSV export. |
 | `rewind enrich` | Fetch MusicBrainz genres (top artists overall + top artists of each year, with an iTunes fallback) and exact durations (MusicBrainz top tracks → Deezer → iTunes). Resolves the next 300 unresolved tracks by default; `--all-durations` backfills all of them. `--no-genres`, `--no-durations`, `--genres-limit`, `--durations-limit`, `--retry-empty`, `--force`. |
 | `rewind images` | Populate the local media cache (`data/images/`): artist photos (Deezer) and album covers (Cover Art Archive → Deezer → iTunes), then mirror referenced files into Postgres `media_blobs`. `--artists-limit`, `--per-year-limit`, `--albums-limit`, `--force`. |
+| `rewind refresh` | Automation pipeline for cron/CI: optional full export (`--full-export`), incremental sync, genres + duration batch enrichment (`--retry-empty` by default) and images + `media_blobs` sync. `--all-durations`, `--durations-limit`, `--max-pages`, `--skip-sync`, `--skip-enrich`, `--skip-images`, `--no-retry-empty`. |
 | `rewind stats` | Print a year summary; `--json` prints the full stats payload. |
 | `rewind seed-demo` | Deterministic synthetic history (2 years by default, `--years`, `--reset`). |
 | `rewind cards` | Render PNG share cards with Playwright (`--year`, `--out`, `--templates`). |
@@ -225,11 +226,13 @@ Notes:
 ## GitHub Actions
 
 - **`ci.yml`** runs on push/PR: installs the package, runs `ruff check` and `ruff format --check`, applies Alembic migrations to a Postgres service, seeds demo data and runs `rewind stats` against Postgres, then runs `pytest` with coverage.
-- **`sync.yml`** runs nightly (and on manual dispatch). Configure:
-  - secret `DATABASE_URL`: a hosted Postgres (Neon, Supabase, …). GitHub-hosted runners cannot reach `localhost`.
-  - repository variable `REWIND_USER` and optionally `REWIND_TIMEZONE`.
-  - optional secret `LISTENBRAINZ_TOKEN` and manual dispatch input `full_export=true` to run a full export before the incremental sync.
-  - The workflow runs `rewind sync` and `rewind enrich`.
+- **`sync.yml`** runs nightly at 05:00 UTC (00:00 in `America/Bogota`) and on manual dispatch. Configure:
+  - secret `DATABASE_URL`: a hosted Postgres (Neon). GitHub-hosted runners cannot reach `localhost`.
+  - secret `LISTENBRAINZ_TOKEN`: needed for `full_export=true`; never exposed to the web service.
+  - repository variables `REWIND_USER` and `REWIND_TIMEZONE`.
+  - Each run applies migrations (`alembic upgrade head`) and executes `rewind refresh`: incremental sync, genre/duration batch enrichment and image refresh mirrored into `media_blobs`.
+  - Manual dispatch inputs: `full_export=true` imports the full history through the ListenBrainz Export API before refreshing; `all_durations=true` backfills every unresolved track duration (slow, resumable).
+  - A `rewind-sync` concurrency group prevents overlapping runs, and the job timeout is 300 minutes.
 
 ## Project structure
 
@@ -263,7 +266,7 @@ app/
         ├── img/           # Persona 3 Reload hero key art
         └── fonts/         # self-hosted Barlow / Barlow Condensed (OFL)
 alembic/                   # migrations 0001_initial .. 0004_media_blobs
-tests/                     # 84 pytest tests
+tests/                     # 85 pytest tests
 ```
 
 ## Development
