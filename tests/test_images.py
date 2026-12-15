@@ -4,9 +4,11 @@ import hashlib
 import json
 import zipfile
 from datetime import UTC, datetime
+from io import BytesIO
 from pathlib import Path
 
 import httpx
+from PIL import Image
 from sqlalchemy import select
 
 from app.config import Settings
@@ -17,12 +19,19 @@ from app.services.images import (
     backfill_album_metadata_from_zip,
     fetch_album_covers,
     fetch_artist_images,
+    optimize_cached_images,
 )
 from app.services.ingest import album_key, artist_key, insert_scrobbles
 from app.services.stats import ScrobbleRecord, compute_year_stats
 from app.sources.base import ScrobblePayload
 
 NOW = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
+
+
+def make_jpeg(size: tuple[int, int] = (1000, 800), quality: int = 95) -> bytes:
+    buffer = BytesIO()
+    Image.new("RGB", size, (30, 60, 120)).save(buffer, format="JPEG", quality=quality)
+    return buffer.getvalue()
 
 
 def write_export_zip(path: Path) -> Path:
@@ -108,6 +117,8 @@ def test_insert_scrobbles_records_album_cover_metadata(session) -> None:
 
 
 def test_image_fetcher_lookups_and_download(tmp_path: Path) -> None:
+    raw_jpeg = make_jpeg((1000, 800))
+
     def handler(request: httpx.Request) -> httpx.Response:
         path = request.url.path
         params = dict(request.url.params)
@@ -162,9 +173,7 @@ def test_image_fetcher_lookups_and_download(tmp_path: Path) -> None:
                 },
             )
         if path == "/artist.jpg":
-            return httpx.Response(
-                200, content=b"jpeg-bytes", headers={"content-type": "image/jpeg"}
-            )
+            return httpx.Response(200, content=raw_jpeg, headers={"content-type": "image/jpeg"})
         if path == "/not-image":
             return httpx.Response(200, content=b"<html>", headers={"content-type": "text/html"})
         return httpx.Response(404)
@@ -195,10 +204,54 @@ def test_image_fetcher_lookups_and_download(tmp_path: Path) -> None:
     relative = fetcher.download("https://img.test/artist.jpg", tmp_path, "artists", "key-1")
     assert relative is not None
     assert relative.startswith("artists/") and relative.endswith(".jpg")
-    assert (tmp_path / relative).read_bytes() == b"jpeg-bytes"
+    saved = (tmp_path / relative).read_bytes()
+    assert len(saved) < len(raw_jpeg)
+    with Image.open(tmp_path / relative) as image:
+        assert max(image.size) <= 320
     assert fetcher.download("https://img.test/not-image", tmp_path, "artists", "key-2") is None
     assert fetcher.download("https://img.test/missing.jpg", tmp_path, "artists", "key-3") is None
     assert sleeps  # the rate-limit pause was requested
+
+
+def test_optimize_cached_images_resizes_large_jpegs(session, tmp_path: Path) -> None:
+    images_dir = tmp_path / "images"
+    (images_dir / "artists").mkdir(parents=True)
+    (images_dir / "albums").mkdir(parents=True)
+    raw_big = make_jpeg((1200, 1200), quality=95)
+    raw_small = make_jpeg((300, 300), quality=80)
+    (images_dir / "artists" / "a.jpg").write_bytes(raw_big)
+    (images_dir / "albums" / "b.jpg").write_bytes(raw_small)
+    session.add(Artist(artist_key="a", name="Artist A", genres=[], image_path="artists/a.jpg"))
+    session.add(
+        AlbumCover(
+            album_key="b",
+            artist_name="Artist A",
+            album_name="Album B",
+            cover_path="albums/b.jpg",
+        )
+    )
+    session.add(
+        Artist(
+            artist_key="c",
+            name="Artist C",
+            genres=[],
+            image_path="artists/missing.jpg",
+        )
+    )
+    session.commit()
+
+    result = optimize_cached_images(session, images_dir)
+    assert result.optimized == 1
+    assert result.unchanged == 1
+    assert result.missing == 1
+    assert result.failed == 0
+    assert result.saved_bytes > 0
+    with Image.open(images_dir / "artists" / "a.jpg") as image:
+        assert max(image.size) <= 320
+    assert (images_dir / "albums" / "b.jpg").read_bytes() == raw_small
+
+    second = optimize_cached_images(session, images_dir)
+    assert second.optimized == 0
 
 
 class FakeFetcher:

@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import JSON, DateTime, Index, Integer, LargeBinary, String, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
@@ -91,6 +92,19 @@ class SyncState(Base):
     last_listened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_source: Mapped[str | None] = mapped_column(String(32))
+
+
+class StatsCache(Base):
+    """Precomputed year stats JSON, refreshed by `rewind refresh` so web requests stay fast."""
+
+    __tablename__ = "stats_cache"
+
+    user_name: Mapped[str] = mapped_column(String(128), primary_key=True)
+    year: Mapped[int] = mapped_column(Integer, primary_key=True)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    computed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
 
 
 class MediaBlob(Base):

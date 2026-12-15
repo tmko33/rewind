@@ -13,7 +13,7 @@ from app.db import get_db
 from app.models import MediaBlob
 from app.services.cards import CARD_SPECS, render_card_html
 from app.services.images import attach_images
-from app.services.stats import YearStats, get_dashboard_stats, get_year_stats, stats_to_dict
+from app.services.stats import YearStats, get_cached_stats, stats_to_dict
 from app.web.filters import MONTHS, WEEKDAYS, register_filters
 
 WEB_DIR = Path(__file__).resolve().parent
@@ -21,6 +21,11 @@ templates = Jinja2Templates(directory=WEB_DIR / "templates")
 register_filters(templates.env)
 
 router = APIRouter()
+
+# Process-local cache for artwork served from Postgres (Neon). Production uses Postgres;
+# tests use throwaway SQLite databases and bypass this cache.
+_MEDIA_CACHE: dict[str, tuple[bytes, str]] = {}
+_MEDIA_CACHE_LIMIT = 256
 
 
 def _clock_totals(stats: YearStats) -> tuple[list[int], list[int]]:
@@ -75,7 +80,7 @@ def dashboard(
 ) -> HTMLResponse:
     settings = get_settings()
     user_name = (user or settings.rewind_user).strip()
-    stats = get_dashboard_stats(db, user_name, year, settings)
+    stats = get_cached_stats(db, user_name, year, settings)
     attach_images(db, stats, settings)
     context = _base_context(request, stats, user_name)
     if request.headers.get("HX-Request") == "true":
@@ -94,7 +99,7 @@ def card_preview(
         raise HTTPException(status_code=404, detail="Unknown card template")
     settings = get_settings()
     user_name = (user or settings.rewind_user).strip()
-    stats = get_year_stats(db, user_name, year, settings)
+    stats = get_cached_stats(db, user_name, year, settings)
     attach_images(db, stats, settings)
     return HTMLResponse(render_card_html(stats, template_name))
 
@@ -107,7 +112,7 @@ def stats_api(
 ) -> JSONResponse:
     settings = get_settings()
     user_name = (user or settings.rewind_user).strip()
-    stats = get_year_stats(db, user_name, year, settings)
+    stats = get_cached_stats(db, user_name, year, settings)
     attach_images(db, stats, settings)
     return JSONResponse(stats_to_dict(stats))
 
@@ -129,10 +134,22 @@ def media_file(media_path: str, db: Session = Depends(get_db)) -> Response:
     local_path = (root / relative).resolve()
     if local_path.is_relative_to(root) and local_path.is_file():
         return FileResponse(local_path, headers=headers)
+
+    use_cache = db.get_bind().dialect.name == "postgresql"
+    cached = _MEDIA_CACHE.get(relative) if use_cache else None
+    if cached is not None:
+        data, content_type = cached
+        return Response(content=data, media_type=content_type, headers=headers)
+
     blob = db.get(MediaBlob, relative)
     if blob is None:
         raise HTTPException(status_code=404, detail="Not found")
-    return Response(content=blob.data, media_type=blob.content_type, headers=headers)
+    data = bytes(blob.data)
+    if use_cache:
+        if len(_MEDIA_CACHE) >= _MEDIA_CACHE_LIMIT:
+            _MEDIA_CACHE.clear()
+        _MEDIA_CACHE[relative] = (data, blob.content_type)
+    return Response(content=data, media_type=blob.content_type, headers=headers)
 
 
 @router.get("/healthz")

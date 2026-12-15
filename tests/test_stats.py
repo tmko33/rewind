@@ -6,13 +6,16 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from app.config import Settings
-from app.models import Artist, Scrobble, TrackMeta
+from app.models import Artist, Scrobble, StatsCache, TrackMeta
 from app.services.ingest import artist_key, track_key
 from app.services.stats import (
     ScrobbleRecord,
     compute_year_stats,
+    get_cached_stats,
     get_year_stats,
     load_artist_median_durations,
+    refresh_stats_cache,
+    stats_from_dict,
     stats_to_dict,
 )
 
@@ -227,6 +230,63 @@ def test_stats_to_dict_is_json_serialisable(scenario, durations, genres) -> None
     assert payload["year"] == 2026
     assert payload["top_artist"]["name"] == "Artist A"
     assert isinstance(payload["generated_at"], str)
+
+
+def test_stats_from_dict_roundtrip(scenario, durations, genres) -> None:
+    stats = build_stats(scenario, durations, genres)
+    payload = stats_to_dict(stats)
+
+    restored = stats_from_dict(payload)
+
+    assert stats_to_dict(restored) == payload
+    assert restored.top_artist is not None and restored.top_artist.name == "Artist A"
+    assert restored.top_tracks[0].estimated is False
+    assert restored.artist_of_month[0] is not None
+    assert restored.artist_of_month[0].plays == 3
+    assert restored.first_scrobble is not None
+    assert restored.first_scrobble.played_at.tzinfo is not None
+
+
+def test_stats_cache_reads_and_refreshes(session) -> None:
+    def add_scrobble(fingerprint: str, when: str, track: str) -> None:
+        session.add(
+            Scrobble(
+                user_name="test",
+                listened_at=datetime.fromisoformat(when).astimezone(UTC),
+                artist_name="Artist A",
+                album_name="Album",
+                track_name=track,
+                source="test",
+                fingerprint=fingerprint,
+            )
+        )
+
+    add_scrobble("fp-1", "2026-01-01T12:00:00+00:00", "Track 1")
+    session.commit()
+    settings = Settings(
+        database_url="sqlite+pysqlite:///:memory:",
+        rewind_user="test",
+        rewind_timezone="UTC",
+    )
+
+    first = get_cached_stats(session, "test", 2026, settings)
+    assert first.total_scrobbles == 1
+    assert session.get(StatsCache, ("test", 2026)) is not None
+
+    # A cache hit does not recompute when the underlying data changes.
+    add_scrobble("fp-2", "2026-02-01T12:00:00+00:00", "Track 2")
+    session.commit()
+    cached = get_cached_stats(session, "test", 2026, settings)
+    assert cached.total_scrobbles == 1
+
+    # Refreshing the cache recomputes every year with data.
+    assert refresh_stats_cache(session, "test", settings) == [2026]
+    fresh = get_cached_stats(session, "test", 2026, settings)
+    assert fresh.total_scrobbles == 2
+
+    default = get_cached_stats(session, "test", None, settings)
+    assert default.year == 2026
+    assert default.total_scrobbles == 2
 
 
 def test_get_year_stats_reads_database(session) -> None:

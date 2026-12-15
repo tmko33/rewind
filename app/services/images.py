@@ -8,11 +8,13 @@ from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import httpx
+from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -36,6 +38,31 @@ _CONTENT_TYPES = {
     ".webp": "image/webp",
     ".gif": "image/gif",
 }
+# Artwork is displayed in small tiles; keep payloads light for slow connections and free hosts.
+_MAX_IMAGE_SIDE = {"artists": 320, "albums": 480}
+_JPEG_QUALITY = 82
+
+
+def _optimize_image_bytes(raw: bytes, *, max_side: int) -> bytes | None:
+    """Resize and re-encode an image as a compact progressive JPEG."""
+    try:
+        with Image.open(BytesIO(raw)) as source:
+            image = ImageOps.exif_transpose(source)
+            if image.mode in ("RGBA", "LA") or (image.mode == "P" and "transparency" in image.info):
+                rgba = image.convert("RGBA")
+                background = Image.new("RGB", rgba.size, (10, 16, 32))
+                background.paste(rgba, mask=rgba.getchannel("A"))
+                image = background
+            elif image.mode != "RGB":
+                image = image.convert("RGB")
+            image.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
+            output = BytesIO()
+            image.save(
+                output, format="JPEG", quality=_JPEG_QUALITY, optimize=True, progressive=True
+            )
+            return output.getvalue()
+    except (UnidentifiedImageError, OSError, ValueError):
+        return None
 
 
 class ImageFetcher:
@@ -161,7 +188,7 @@ class ImageFetcher:
         return list(dict.fromkeys(urls))
 
     def download(self, url: str, images_dir: Path, category: str, key: str) -> str | None:
-        """Stream an image into ``images_dir/category`` and return its relative path."""
+        """Download, downscale and re-encode an image as JPEG; return its relative path."""
         dest_dir = images_dir / category
         dest_dir.mkdir(parents=True, exist_ok=True)
         digest = hashlib.sha1(key.encode("utf-8")).hexdigest()[:20]
@@ -175,21 +202,28 @@ class ImageFetcher:
                 extension = _IMAGE_EXTENSIONS.get(content_type)
                 if extension is None:
                     return None
-                destination = dest_dir / f"{digest}{extension}"
-                total = 0
-                with destination.open("wb") as handle:
-                    for chunk in response.iter_bytes(64 * 1024):
-                        total += len(chunk)
-                        if total > 12 * 1024 * 1024:
-                            destination.unlink(missing_ok=True)
-                            return None
-                        handle.write(chunk)
-                if total == 0:
-                    destination.unlink(missing_ok=True)
+                buffer = bytearray()
+                for chunk in response.iter_bytes(64 * 1024):
+                    buffer.extend(chunk)
+                    if len(buffer) > 12 * 1024 * 1024:
+                        return None
+                if not buffer:
                     return None
-                return f"{category}/{destination.name}"
         except (httpx.HTTPError, OSError):
             return None
+
+        raw = bytes(buffer)
+        optimized = _optimize_image_bytes(raw, max_side=_MAX_IMAGE_SIDE.get(category, 480))
+        if optimized is not None:
+            payload, extension = optimized, ".jpg"
+        else:
+            payload = raw
+        destination = dest_dir / f"{digest}{extension}"
+        try:
+            destination.write_bytes(payload)
+        except OSError:
+            return None
+        return f"{category}/{destination.name}"
 
 
 @dataclass(slots=True)
@@ -215,6 +249,62 @@ class MediaBlobSyncResult:
     uploaded: int = 0
     unchanged: int = 0
     missing_files: int = 0
+
+
+@dataclass(slots=True)
+class ImageOptimizeResult:
+    optimized: int = 0
+    unchanged: int = 0
+    missing: int = 0
+    failed: int = 0
+    saved_bytes: int = 0
+
+
+def optimize_cached_images(session: Session, images_dir: Path) -> ImageOptimizeResult:
+    """Re-encode large cached JPEGs in place; run `rewind images --optimize` then sync blobs."""
+    result = ImageOptimizeResult()
+    artist_paths = session.scalars(
+        select(Artist.image_path).where(Artist.image_path.is_not(None))
+    ).all()
+    cover_paths = session.scalars(
+        select(AlbumCover.cover_path).where(AlbumCover.cover_path.is_not(None))
+    ).all()
+    for relative in sorted(
+        {str(path).replace("\\", "/") for path in (*artist_paths, *cover_paths) if path}
+    ):
+        local_path = images_dir / relative
+        if not local_path.is_file():
+            result.missing += 1
+            continue
+        if local_path.suffix.lower() not in (".jpg", ".jpeg"):
+            result.unchanged += 1
+            continue
+        max_side = _MAX_IMAGE_SIDE.get(relative.split("/", 1)[0], 480)
+        try:
+            raw = local_path.read_bytes()
+            with Image.open(BytesIO(raw)) as image:
+                largest = max(image.size)
+        except (UnidentifiedImageError, OSError):
+            result.failed += 1
+            continue
+        if largest <= max_side and len(raw) <= 90_000:
+            result.unchanged += 1
+            continue
+        optimized = _optimize_image_bytes(raw, max_side=max_side)
+        if optimized is None:
+            result.failed += 1
+            continue
+        if len(optimized) >= len(raw):
+            result.unchanged += 1
+            continue
+        try:
+            local_path.write_bytes(optimized)
+        except OSError:
+            result.failed += 1
+            continue
+        result.optimized += 1
+        result.saved_bytes += len(raw) - len(optimized)
+    return result
 
 
 def sync_media_blobs(session: Session, images_dir: Path) -> MediaBlobSyncResult:

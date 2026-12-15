@@ -37,12 +37,13 @@ Rewind reads recent listens without a token for public ListenBrainz profiles. On
 - Share cards rendered to PNG with Playwright using the installed **Microsoft Edge** (`channel="msedge"`): 1080×1920 story cards and a 1200×630 Open Graph card, with the same P3R-inspired visual language. No Chromium download needed.
 - HTMX year switching with partial swaps; Chart.js charts; JSON stats endpoint.
 - **Optional HTTP Basic Auth** (`BASIC_AUTH_USERNAME` / `BASIC_AUTH_PASSWORD`) protecting the dashboard, JSON API and share card previews while keeping health checks, static files and `/media` public. Disabled when either variable is empty.
-- **Render-ready**: Dockerfile honors `$PORT`, applies migrations on boot, `render.yaml` Blueprint, `/healthz` health check, and Postgres-backed media for ephemeral filesystems. Pair it with hosted Postgres (Neon).
+- **Render-ready**: Dockerfile honors `$PORT`, applies migrations on boot, `render.yaml` Blueprint, `/healthz` health check, and Postgres-backed media for ephemeral filesystems. Pair it with hosted Postgres (Neon). A `keepalive.yml` workflow pings `/healthz` every 10 minutes to avoid free-tier cold starts.
+- **Fast pages:** `rewind refresh` precomputes yearly stats into `stats_cache` so the dashboard, API and cards read cached JSON instead of scanning every scrobble; artwork is resized to compact progressive JPEGs (artists ≤320px, albums ≤480px), served from an in-process blob cache when stored in Postgres, and sent with long-lived browser cache headers. Static fonts/artwork are cached for 7 days, CSS/JS for 1 hour.
 - Postgres + Alembic, CLI, Docker Compose, pytest suite and GitHub Actions.
 
 ## Stack
 
-FastAPI · Jinja2 + HTMX · Chart.js · SQLAlchemy 2 · PostgreSQL · Alembic · Playwright · Typer · httpx · pytest · ruff
+FastAPI · Jinja2 + HTMX · Chart.js · SQLAlchemy 2 · PostgreSQL · Alembic · Playwright · Pillow · Typer · httpx · pytest · ruff
 
 ## Architecture
 
@@ -146,7 +147,7 @@ Timestamps can be Unix seconds or milliseconds, ISO-8601, or formats such as `15
 | `rewind sync` | Incremental sync of recent listens; stops at the last stored timestamp. `--max-pages` caps a large gap. |
 | `rewind import-lastfm FILE` | Import a Last.fm CSV export. |
 | `rewind enrich` | Fetch MusicBrainz genres (top artists overall + top artists of each year, with an iTunes fallback) and exact durations (MusicBrainz top tracks → Deezer → iTunes). Resolves the next 300 unresolved tracks by default; `--all-durations` backfills all of them. `--no-genres`, `--no-durations`, `--genres-limit`, `--durations-limit`, `--retry-empty`, `--force`. |
-| `rewind images` | Populate the local media cache (`data/images/`): artist photos (Deezer) and album covers (Cover Art Archive → Deezer → iTunes), then mirror referenced files into Postgres `media_blobs`. `--artists-limit`, `--per-year-limit`, `--albums-limit`, `--force`. |
+| `rewind images` | Populate the local media cache (`data/images/`): artist photos (Deezer) and album covers (Cover Art Archive → Deezer → iTunes), downscaled to compact JPEGs, then mirror referenced files into Postgres `media_blobs`. `--optimize` re-encodes existing large cached JPEGs in place before syncing; `--artists-limit`, `--per-year-limit`, `--albums-limit`, `--force`. |
 | `rewind refresh` | Automation pipeline for cron/CI: optional full export (`--full-export`), incremental sync, genres + duration batch enrichment (`--retry-empty` by default) and images + `media_blobs` sync. `--all-durations`, `--durations-limit`, `--max-pages`, `--skip-sync`, `--skip-enrich`, `--skip-images`, `--no-retry-empty`. |
 | `rewind stats` | Print a year summary; `--json` prints the full stats payload. |
 | `rewind seed-demo` | Deterministic synthetic history (2 years by default, `--years`, `--reset`). |
@@ -189,7 +190,8 @@ Optional card extras are installed with `pip install -e ".[cards]"`.
 - **Streaks:** consecutive local calendar days with at least one scrobble, computed within the selected year.
 - **New artists:** artists whose first listen in your full history falls in the selected year. This is why the year-end view needs history from earlier years.
 - **Genres:** MusicBrainz genres/tags for the top artists overall and the top artists of each year (so every yearly top 10 gets tags), matched by name variants when an artist is written with an alias. If MusicBrainz has nothing for an artist, the album genre from the iTunes Search API is used as a fallback. Each play is split evenly across the artist's genres; coverage is the share of plays whose artist has genre data.
-- **Images:** `rewind images` caches artist photos from Deezer and album covers from the Cover Art Archive (using `caa_id` / `caa_release_mbid` metadata stored from ListenBrainz listens), falling back to Deezer and iTunes album search. Images are stored in `data/images/` and served from `/media`; the dashboard never calls external image APIs while rendering. Missing images fall back to initials/note tiles.
+- **Images:** `rewind images` caches artist photos from Deezer and album covers from the Cover Art Archive (using `caa_id` / `caa_release_mbid` metadata stored from ListenBrainz listens), falling back to Deezer and iTunes album search. Images are downscaled to progressive JPEGs (≤320px artists, ≤480px albums) on download, stored in `data/images/`, mirrored into `media_blobs` in Postgres, and served from `/media` (local file → process blob cache → Postgres); the dashboard never calls external image APIs while rendering. Missing images fall back to initials/note tiles.
+- **Stats cache:** `rewind refresh` writes yearly JSON payloads to `stats_cache`; `/`, `/api/stats/{year}` and `/cards/{year}/*` read that cache and compute/store on a miss. The cached payload includes `duration_coverage` (share of scrobbles with exact durations).
 - **On repeat:** the most-played track in a single local day (ties go to the earliest day).
 - **Top lists:** ranked by plays, ties broken alphabetically; the dashboard shows the top 10.
 
@@ -217,9 +219,10 @@ Rewind is ready for a free Render web service backed by a hosted Postgres databa
 
 Notes:
 
-- Render free web services spin down after 15 minutes without traffic and wake in about one minute on the next request.
+- Render free web services spin down after 15 minutes without traffic and wake in about one minute on the next request. The `keepalive.yml` workflow pings `/healthz` every 10 minutes to keep it warm; in 31-day months this consumes almost all of the 750 free instance hours (744 h), so remove that workflow if you prefer cold starts or need the headroom for other free services.
 - The container filesystem is ephemeral, so downloaded artwork is served from `media_blobs` in Postgres when the local `data/images/` cache is gone. `rewind images` uploads referenced files automatically, so run it from CI or against the hosted `DATABASE_URL`.
 - The web service never needs `LISTENBRAINZ_TOKEN`; keep it in GitHub Actions secrets for sync/export jobs.
+- `rewind refresh` warms `stats_cache` after every run, so the first page view after a wake-up does not have to scan all scrobbles. If you run CLI updates manually, run `rewind refresh` (or hit the page) to refresh the cache.
 
 **Basic Auth rules:** when both `BASIC_AUTH_USERNAME` and `BASIC_AUTH_PASSWORD` are set, requests to `/`, `/api/*` and `/cards/*` require HTTP Basic credentials. Always-public paths are `/healthz`, `/health`, `/static/*`, `/media/*`, and the future public wrap routes `/explore` and `/u/*`. Missing/wrong credentials get `401` with a `WWW-Authenticate: Basic` challenge. Passwords are compared in constant time; use HTTPS only (Render provides it).
 
@@ -233,6 +236,7 @@ Notes:
   - Each run applies migrations (`alembic upgrade head`) and executes `rewind refresh`: incremental sync, genre/duration batch enrichment and image refresh mirrored into `media_blobs`.
   - Manual dispatch inputs: `full_export=true` imports the full history through the ListenBrainz Export API before refreshing; `all_durations=true` backfills every unresolved track duration (slow, resumable).
   - A `rewind-sync` concurrency group prevents overlapping runs, and the job timeout is 300 minutes.
+- **`keepalive.yml`** pings `https://rewind-tmko33-fntr.onrender.com/healthz` every 10 minutes (and on manual dispatch) to prevent Render free cold starts. Update the URL if you deploy under a different name.
 
 ## Project structure
 
@@ -241,7 +245,7 @@ app/
 ├── cli.py                 # Typer CLI
 ├── config.py              # pydantic-settings
 ├── db.py                  # engine, session helpers
-├── models.py              # Scrobble, Artist, TrackMeta, SyncState
+├── models.py              # Scrobble, Artist, TrackMeta, StatsCache, MediaBlob, SyncState
 ├── main.py                # FastAPI app factory + static mount
 ├── sources/
 │   ├── listenbrainz.py    # listens client + Export API client + parser
@@ -265,8 +269,8 @@ app/
         ├── js/app.js      # Chart.js setup (monthly, genres, hour clock)
         ├── img/           # Persona 3 Reload hero key art
         └── fonts/         # self-hosted Barlow / Barlow Condensed (OFL)
-alembic/                   # migrations 0001_initial .. 0004_media_blobs
-tests/                     # 85 pytest tests
+alembic/                   # migrations 0001_initial .. 0005_stats_cache
+tests/                     # 88 pytest tests
 ```
 
 ## Development

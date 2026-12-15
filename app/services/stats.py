@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import Settings
-from app.models import Artist, Scrobble, TrackMeta
+from app.models import Artist, Scrobble, StatsCache, TrackMeta
 from app.services.ingest import artist_key, ensure_utc, normalize_text, track_key
 
 SESSION_GAP_SECONDS = 30 * 60
@@ -631,3 +631,100 @@ def to_jsonable(value: Any) -> Any:
 
 def stats_to_dict(stats: YearStats) -> dict[str, Any]:
     return to_jsonable(asdict(stats))
+
+
+def stats_from_dict(data: Mapping[str, Any]) -> YearStats:
+    """Rebuild a ``YearStats`` object from the JSON payload stored in ``stats_cache``."""
+    payload = dict(data)
+    payload["generated_at"] = datetime.fromisoformat(str(payload["generated_at"]))
+    if payload.get("longest_session_start"):
+        payload["longest_session_start"] = datetime.fromisoformat(
+            str(payload["longest_session_start"])
+        )
+    payload["top_artists"] = [TopArtist(**item) for item in payload.get("top_artists", [])]
+    payload["top_albums"] = [TopAlbum(**item) for item in payload.get("top_albums", [])]
+    payload["top_tracks"] = [TopTrack(**item) for item in payload.get("top_tracks", [])]
+    payload["new_artists_top"] = [TopArtist(**item) for item in payload.get("new_artists_top", [])]
+    payload["genres"] = [GenreShare(**item) for item in payload.get("genres", [])]
+    payload["artist_of_month"] = [
+        ArtistOfMonth(**item) if item else None for item in payload.get("artist_of_month", [])
+    ]
+    payload["on_repeat"] = OnRepeat(**payload["on_repeat"]) if payload.get("on_repeat") else None
+    for key, cls in (("top_artist", TopArtist), ("top_album", TopAlbum), ("top_track", TopTrack)):
+        if payload.get(key):
+            payload[key] = cls(**payload[key])
+    for key in ("first_scrobble", "last_scrobble"):
+        if payload.get(key):
+            item = dict(payload[key])
+            item["played_at"] = datetime.fromisoformat(str(item["played_at"]))
+            payload[key] = ScrobbleSummary(**item)
+    return YearStats(**payload)
+
+
+def _upsert_stats_cache(session: Session, stats: YearStats) -> None:
+    row = session.get(StatsCache, (stats.user_name, stats.year))
+    if row is None:
+        row = StatsCache(user_name=stats.user_name, year=stats.year)
+        session.add(row)
+    row.payload = stats_to_dict(stats)
+    row.computed_at = stats.generated_at
+
+
+def refresh_stats_cache(
+    session: Session, user_name: str, settings: Settings, *, now: datetime | None = None
+) -> list[int]:
+    """Recompute and persist stats for every year with data (called by `rewind refresh`)."""
+    now = now or datetime.now(UTC)
+    records = load_scrobble_records(session, user_name)
+    tz = settings.timezone
+    available = sorted(
+        {ensure_utc(record.listened_at).astimezone(tz).year for record in records}, reverse=True
+    )
+    durations = load_durations(session)
+    artist_genres = load_artist_genres(session)
+    artist_medians = load_artist_median_durations(session)
+    for year in available:
+        stats = compute_year_stats(
+            records,
+            user_name=user_name,
+            year=year,
+            tz=tz,
+            tz_name=settings.rewind_timezone,
+            durations=durations,
+            artist_genres=artist_genres,
+            artist_medians=artist_medians,
+            default_duration_ms=settings.default_track_duration_ms,
+            now=now,
+        )
+        _upsert_stats_cache(session, stats)
+    session.commit()
+    return available
+
+
+def get_cached_stats(
+    session: Session, user_name: str, requested_year: int | None, settings: Settings
+) -> YearStats:
+    """Read precomputed stats from ``stats_cache``; compute and store them on a miss."""
+    cached_years = list(
+        session.scalars(select(StatsCache.year).where(StatsCache.user_name == user_name)).all()
+    )
+    current_year = datetime.now(UTC).astimezone(settings.timezone).year
+    if requested_year is not None:
+        year = requested_year
+    elif current_year in cached_years:
+        year = current_year
+    elif cached_years:
+        year = max(cached_years)
+    else:
+        stats = get_dashboard_stats(session, user_name, None, settings)
+        _upsert_stats_cache(session, stats)
+        session.commit()
+        return stats
+
+    row = session.get(StatsCache, (user_name, year))
+    if row is not None:
+        return stats_from_dict(row.payload)
+    stats = get_year_stats(session, user_name, year, settings)
+    _upsert_stats_cache(session, stats)
+    session.commit()
+    return stats

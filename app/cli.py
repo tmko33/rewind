@@ -25,9 +25,10 @@ from app.services.images import (
     backfill_album_metadata_from_zip,
     fetch_album_covers,
     fetch_artist_images,
+    optimize_cached_images,
     sync_media_blobs,
 )
-from app.services.stats import get_dashboard_stats, stats_to_dict
+from app.services.stats import get_dashboard_stats, refresh_stats_cache, stats_to_dict
 from app.services.sync import import_lastfm_csv, sync_listenbrainz
 from app.sources.listenbrainz import ListenBrainzClient, ListenBrainzError
 
@@ -358,6 +359,9 @@ def images_command(
     ),
     albums_limit: int = typer.Option(24, "--albums-limit", help="Top albums to fetch covers for."),
     force: bool = typer.Option(False, "--force", help="Refetch images that are already cached."),
+    optimize: bool = typer.Option(
+        False, "--optimize", help="Re-encode large cached JPEGs in place before syncing blobs."
+    ),
 ) -> None:
     """Download artist photos and album covers into the local media cache (data/images)."""
     settings = get_settings()
@@ -437,6 +441,15 @@ def images_command(
                 f"{album_result.skipped_cached} cached, "
                 f"{album_result.missing} without cover, {album_result.failed} failed."
             )
+
+            if optimize:
+                optimize_result = optimize_cached_images(session, settings.images_dir)
+                typer.echo(
+                    f"Optimize: {optimize_result.optimized} re-encoded "
+                    f"({optimize_result.saved_bytes / 1024 / 1024:.1f} MB saved), "
+                    f"{optimize_result.unchanged} unchanged, {optimize_result.missing} missing, "
+                    f"{optimize_result.failed} failed."
+                )
 
             blob_result = sync_media_blobs(session, settings.images_dir)
             typer.echo(
@@ -684,6 +697,16 @@ def refresh_command(
             failures += 1
         finally:
             fetcher.close()
+
+    if not (skip_sync and skip_enrich and skip_images):
+        typer.echo("Refreshing stats cache...")
+        try:
+            with session_scope() as session:
+                cached_years = refresh_stats_cache(session, user_name, settings)
+            typer.echo(f"Stats cache: {len(cached_years)} year(s) refreshed.")
+        except Exception as exc:  # noqa: BLE001
+            typer.echo(f"Stats cache failed: {exc}", err=True)
+            failures += 1
 
     if failures:
         typer.echo(f"Refresh finished with {failures} failed step(s).", err=True)

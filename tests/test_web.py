@@ -131,10 +131,15 @@ def test_healthz_and_static_assets(client: TestClient) -> None:
     css = client.get("/static/css/app.css")
     assert css.status_code == 200
     assert "--pink" in css.text
+    assert css.headers["cache-control"] == "public, max-age=3600"
 
     js = client.get("/static/js/app.js")
     assert js.status_code == 200
     assert "buildCharts" in js.text
+
+    hero = client.get("/static/img/p3r-hero.jpg")
+    assert hero.status_code == 200
+    assert hero.headers["cache-control"] == "public, max-age=604800"
 
     cards_css = client.get("/static/css/cards.css")
     assert cards_css.status_code == 200
