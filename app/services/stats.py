@@ -33,6 +33,7 @@ class TopArtist:
     plays: int
     share: float
     genre: str | None = None
+    image_url: str | None = None
 
 
 @dataclass(slots=True)
@@ -41,6 +42,7 @@ class TopAlbum:
     album: str
     plays: int
     share: float
+    image_url: str | None = None
 
 
 @dataclass(slots=True)
@@ -51,6 +53,8 @@ class TopTrack:
     duration_ms: int
     total_ms: int
     estimated: bool
+    album: str | None = None
+    image_url: str | None = None
 
 
 @dataclass(slots=True)
@@ -65,6 +69,7 @@ class ArtistOfMonth:
     month: int
     artist: str
     plays: int
+    image_url: str | None = None
 
 
 @dataclass(slots=True)
@@ -171,6 +176,8 @@ def compute_year_stats(
     track_names: dict[str, Counter[str]] = defaultdict(Counter)
     track_artists: dict[str, str] = {}
 
+    track_albums: dict[str, str] = {}
+
     artist_counts: Counter[str] = Counter()
     album_counts: Counter[tuple[str, str]] = Counter()
     track_counts: Counter[str] = Counter()
@@ -184,6 +191,8 @@ def compute_year_stats(
         artist_names[ak][record.artist_name.strip()] += 1
         track_names[tk][record.track_name.strip()] += 1
         track_artists[tk] = ak
+        if record.album_name and record.album_name.strip():
+            track_albums.setdefault(tk, record.album_name.strip())
 
         artist_counts[ak] += 1
         track_counts[tk] += 1
@@ -281,6 +290,7 @@ def compute_year_stats(
                 duration_ms=duration_ms,
                 total_ms=duration_ms * plays,
                 estimated=estimated,
+                album=track_albums.get(tk),
             )
         )
 

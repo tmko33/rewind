@@ -39,10 +39,16 @@ class Settings(BaseSettings):
     default_track_duration_ms: int = 210_000
     top_tracks_duration_limit: int = 300
     top_artists_genre_limit: int = 150
+    top_artists_per_year_limit: int = 20
 
     request_timeout_seconds: float = 30.0
     export_dir: Path = PROJECT_ROOT / "data" / "exports"
+    images_dir: Path = PROJECT_ROOT / "data" / "images"
     cards_dir: Path = PROJECT_ROOT / "cards"
+    # Playwright uses the already-installed Microsoft Edge by default. No browser downloads.
+    cards_browser_channel: str = "msedge"
+    deezer_sleep_seconds: float = 0.25
+    itunes_sleep_seconds: float = 2.0
 
     @property
     def timezone(self) -> ZoneInfo:

@@ -23,6 +23,8 @@ services:
       DATABASE_URL: postgresql+psycopg://rewind:rewind@db:5432/rewind
     ports:
       - "8000:8000"
+    volumes:
+      - ./data:/app/data
     depends_on:
       db:
         condition: service_healthy

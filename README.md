@@ -31,8 +31,9 @@ Rewind reads recent listens without a token for public ListenBrainz profiles. On
 - Year dashboard: totals, top artists/albums/tracks, monthly chart, genre map, streaks, sessions, new-artist discoveries, artist of the month, and superlatives.
 - **Listening clock**: clear hourly bar chart plus a weekday breakdown, with a plain-language peak sentence ("You press play most on Sat around 20:00").
 - **Persona 3 Reload-inspired interface**: cobalt/cyan palette, angular cut panels, condensed italic display type, the key art as hero, and playfully skewed accents. No blurry gradient soup.
-- MusicBrainz enrichment: genres for the top 150 artists and exact durations for the top 300 tracks. Remaining tracks use an estimated default duration that is clearly labelled.
-- Share cards rendered to PNG with Playwright: 1080×1920 story cards and a 1200×630 Open Graph card, using the same P3R-inspired visual language.
+- **Artist photos and album covers**: fetched once by `rewind images` and cached locally in `data/images/` (served from `/media`). Top artists get Deezer photos; album covers come from the Cover Art Archive (using ListenBrainz `caa_id` metadata), falling back to Deezer and iTunes. Missing artwork gracefully falls back to angular initial/note tiles.
+- MusicBrainz enrichment: genres for the top 150 artists overall **plus the top 20 of each year**, with name-variant matching (e.g. `東京酒吐座(Tokyo Shoegazer)` → `Tokyo Shoegazer`). When MusicBrainz has no genres/tags for an artist, an iTunes album-genre fallback fills the tag. Exact durations for the top 300 tracks; remaining tracks use a clearly labelled estimated duration.
+- Share cards rendered to PNG with Playwright using the installed **Microsoft Edge** (`channel="msedge"`): 1080×1920 story cards and a 1200×630 Open Graph card, with the same P3R-inspired visual language. No Chromium download needed.
 - HTMX year switching with partial swaps; Chart.js charts; JSON stats endpoint.
 - Postgres + Alembic, CLI, Docker Compose, pytest suite and GitHub Actions.
 
@@ -99,7 +100,9 @@ docker compose exec app rewind seed-demo --reset
    rewind export     # full history via the Export API (polling can take a minute)
    rewind sync       # incremental: recent listens (no token needed for public profiles)
    rewind enrich     # MusicBrainz genres + durations (1 req/s, cached; can take minutes)
+   rewind images     # artist photos + album covers into data/images/ (cached, resumable)
    ```
+   If you imported listens before genre enrichment improved, run `rewind enrich --retry-empty` to retry artists whose genre lookup previously came back empty. `rewind images` automatically reads Cover Art Archive ids from the newest export ZIP in `data/exports/`.
 5. Explore:
    ```bash
    rewind stats --year 2026
@@ -108,10 +111,9 @@ docker compose exec app rewind seed-demo --reset
 6. Render share cards:
    ```bash
    pip install -e ".[cards]"
-   playwright install chromium
    rewind cards --year 2026
    ```
-   Cards are written to `cards/rewind-<year>-<template>.png`.
+   Cards are written to `cards/rewind-<year>-<template>.png`. Playwright launches your installed **Microsoft Edge** (`CARDS_BROWSER_CHANNEL=msedge` by default); it does **not** download Chrome/Chromium. Set `CARDS_BROWSER_CHANNEL=` (empty) only if you already have a Playwright-managed browser you want to use instead.
 
 `rewind export` reuses a completed, unexpired archive when one exists; use `--fresh` to request a new export or `--export-id N` to resume a specific job. The archive is streamed to `data/exports/`.
 
@@ -138,7 +140,8 @@ Timestamps can be Unix seconds or milliseconds, ISO-8601, or formats such as `15
 | `rewind export` | Full-history import through the ListenBrainz Export API (requires `LISTENBRAINZ_TOKEN`). |
 | `rewind sync` | Incremental sync of recent listens; stops at the last stored timestamp. `--max-pages` caps a large gap. |
 | `rewind import-lastfm FILE` | Import a Last.fm CSV export. |
-| `rewind enrich` | Fetch MusicBrainz genres (top artists) and exact durations (top tracks). `--no-genres`, `--no-durations`, `--genres-limit`, `--durations-limit`, `--force`. |
+| `rewind enrich` | Fetch MusicBrainz genres (top artists overall + top artists of each year, with an iTunes fallback) and exact durations (top tracks). `--no-genres`, `--no-durations`, `--genres-limit`, `--durations-limit`, `--retry-empty`, `--force`. |
+| `rewind images` | Populate the local media cache (`data/images/`): artist photos (Deezer) and album covers (Cover Art Archive → Deezer → iTunes). `--artists-limit`, `--per-year-limit`, `--albums-limit`, `--force`. |
 | `rewind stats` | Print a year summary; `--json` prints the full stats payload. |
 | `rewind seed-demo` | Deterministic synthetic history (2 years by default, `--years`, `--reset`). |
 | `rewind cards` | Render PNG share cards with Playwright (`--year`, `--out`, `--templates`). |
@@ -152,15 +155,20 @@ Every command accepts `--user` where it makes sense; otherwise `REWIND_USER` is 
 |---|---|---|
 | `DATABASE_URL` | `postgresql+psycopg://rewind:rewind@localhost:5432/rewind` | SQLAlchemy URL. Tests use SQLite. |
 | `REWIND_USER` | `demo` | Default username for CLI/web. |
-| `REWIND_TIMEZONE` | `UTC` | IANA timezone used for year boundaries, days, streaks, and the heatmap. |
+| `REWIND_TIMEZONE` | `UTC` | IANA timezone used for year boundaries, days, streaks, and the clock. |
 | `LISTENBRAINZ_TOKEN` | empty | Only needed for `rewind export`. Never commit it. |
 | `LISTENBRAINZ_PAGE_SIZE` | `1000` | Max listens per incremental request (API max 1000). |
 | `LISTENBRAINZ_SYNC_MAX_PAGES` | `10` | Safety cap for incremental sync; use `export` for big gaps. |
 | `LISTENBRAINZ_EXPORT_POLL_SECONDS` | `30` | Initial export poll delay (API recommends ≥30s, then grows to 120s). |
 | `MUSICBRAINZ_SLEEP_SECONDS` | `1.1` | MusicBrainz rate limit is 1 request/second. |
 | `DEFAULT_TRACK_DURATION_MS` | `210000` | Fallback duration for tracks without exact metadata. |
-| `TOP_ARTISTS_GENRE_LIMIT` | `150` | Top artists considered for genre enrichment. |
+| `TOP_ARTISTS_GENRE_LIMIT` | `150` | Top artists (all-time) considered for genre enrichment. |
+| `TOP_ARTISTS_PER_YEAR_LIMIT` | `20` | Top artists of each year also considered for genres/photos. |
 | `TOP_TRACKS_DURATION_LIMIT` | `300` | Top tracks considered for duration enrichment. |
+| `CARDS_BROWSER_CHANNEL` | `msedge` | Playwright browser channel for share cards: installed Microsoft Edge. No browser download. |
+| `DEEZER_SLEEP_SECONDS` | `0.25` | Politeness pause between Deezer lookups in `rewind images`. |
+| `ITUNES_SLEEP_SECONDS` | `2.0` | Politeness pause between iTunes lookup/fallback requests. |
+| `IMAGES_DIR` | `data/images` | Local cache for downloaded artist photos and album covers (served from `/media`). |
 
 Optional card extras are installed with `pip install -e ".[cards]"`.
 
@@ -171,7 +179,8 @@ Optional card extras are installed with `pip install -e ".[cards]"`.
 - **Sessions:** consecutive listens with a gap of more than 30 minutes start a new session. A session spans from the first listen to the end of its last track (exact or estimated duration).
 - **Streaks:** consecutive local calendar days with at least one scrobble, computed within the selected year.
 - **New artists:** artists whose first listen in your full history falls in the selected year. This is why the year-end view needs history from earlier years.
-- **Genres:** MusicBrainz genres/tags for the top artists. Each play is split evenly across the artist's genres; coverage is the share of plays whose artist has genre data.
+- **Genres:** MusicBrainz genres/tags for the top artists overall and the top artists of each year (so every yearly top 10 gets tags), matched by name variants when an artist is written with an alias. If MusicBrainz has nothing for an artist, the album genre from the iTunes Search API is used as a fallback. Each play is split evenly across the artist's genres; coverage is the share of plays whose artist has genre data.
+- **Images:** `rewind images` caches artist photos from Deezer and album covers from the Cover Art Archive (using `caa_id` / `caa_release_mbid` metadata stored from ListenBrainz listens), falling back to Deezer and iTunes album search. Images are stored in `data/images/` and served from `/media`; the dashboard never calls external image APIs while rendering. Missing images fall back to initials/note tiles.
 - **On repeat:** the most-played track in a single local day (ties go to the earliest day).
 - **Top lists:** ranked by plays, ties broken alphabetically; the dashboard shows the top 10.
 
@@ -181,7 +190,8 @@ Optional card extras are installed with `pip install -e ".[cards]"`.
 |---|---|
 | `GET /` | Dashboard. With `HX-Request: true`, returns only the dashboard partial (used by the year tabs). `?year=YYYY` and `?user=name` are supported. |
 | `GET /cards/{year}/{summary\|top_artists\|genres\|og}` | HTML preview of a share card (rendered PNGs come from `rewind cards`). |
-| `GET /api/stats/{year}` | Full year stats as JSON. |
+| `GET /media/{path}` | Locally cached artist photos and album covers (`data/images/`). |
+| `GET /api/stats/{year}` | Full year stats as JSON (includes `image_url` fields when cached art exists). |
 | `GET /healthz` | Health check. |
 
 ## GitHub Actions
@@ -209,10 +219,11 @@ app/
 │   ├── ingest.py          # fingerprints, dedupe, upsert caches
 │   ├── sync.py            # incremental sync + CSV import
 │   ├── export.py          # export polling, download, ZIP import
-│   ├── enrich.py          # MusicBrainz client + genres/durations
+│   ├── enrich.py          # MusicBrainz client + genres/durations + iTunes genre fallback
+│   ├── images.py          # Deezer/iTunes/Cover Art Archive fetcher + local media cache
 │   ├── stats.py           # pure year-stats computation + DB loaders
 │   ├── demo.py            # deterministic synthetic data
-│   └── cards.py           # Playwright card renderer
+│   └── cards.py           # Playwright card renderer (uses installed Microsoft Edge)
 └── web/
     ├── routes.py          # dashboard, cards preview, API
     ├── filters.py         # Jinja filters
@@ -222,8 +233,8 @@ app/
         ├── js/app.js      # Chart.js setup (monthly, genres, hour clock)
         ├── img/           # Persona 3 Reload hero key art
         └── fonts/         # self-hosted Barlow / Barlow Condensed (OFL)
-alembic/                   # migration 0001_initial
-tests/                     # 60 pytest tests
+alembic/                   # migrations 0001_initial, 0002_images
+tests/                     # 68 pytest tests
 ```
 
 ## Development
@@ -250,7 +261,9 @@ Tests use a temporary SQLite database for speed; CI additionally exercises the P
 
 - **Persona 3 Reload** key art and logo (`app/web/static/img/p3r-hero.jpg`) are © ATLUS / SEGA. They are included here for a personal, non-commercial fan project, with credit. If you publish or redistribute this project, replace that image with artwork you have rights to (or keep it only if you are comfortable with the fan-use context).
 - **Barlow** and **Barlow Condensed** fonts are self-hosted under the SIL Open Font License 1.1.
-- Dashboard data and stats are yours; nothing leaves your machine except the ListenBrainz and MusicBrainz API calls you run.
+- Artist photos are fetched from **Deezer**; album covers from the **Cover Art Archive**, **Deezer** and the **iTunes Search API** as fallbacks. Artwork remains the property of its respective owners and is cached locally for personal, non-commercial use.
+- Share cards are rendered with Playwright driving the installed **Microsoft Edge**; no browser download is required.
+- Dashboard data and stats are yours; nothing leaves your machine except the ListenBrainz, MusicBrainz, Deezer, iTunes and Cover Art Archive API calls you run.
 
 ## License
 

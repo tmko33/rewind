@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import get_db
 from app.services.cards import CARD_SPECS, render_card_html
+from app.services.images import attach_images
 from app.services.stats import YearStats, get_dashboard_stats, get_year_stats, stats_to_dict
 from app.web.filters import MONTHS, WEEKDAYS, register_filters
 
@@ -74,6 +75,7 @@ def dashboard(
     settings = get_settings()
     user_name = (user or settings.rewind_user).strip()
     stats = get_dashboard_stats(db, user_name, year, settings)
+    attach_images(db, stats, settings)
     context = _base_context(request, stats, user_name)
     if request.headers.get("HX-Request") == "true":
         return templates.TemplateResponse(request, "partials/dashboard.html", context)
@@ -92,6 +94,7 @@ def card_preview(
     settings = get_settings()
     user_name = (user or settings.rewind_user).strip()
     stats = get_year_stats(db, user_name, year, settings)
+    attach_images(db, stats, settings)
     return HTMLResponse(render_card_html(stats, template_name))
 
 
@@ -104,6 +107,7 @@ def stats_api(
     settings = get_settings()
     user_name = (user or settings.rewind_user).strip()
     stats = get_year_stats(db, user_name, year, settings)
+    attach_images(db, stats, settings)
     return JSONResponse(stats_to_dict(stats))
 
 

@@ -98,7 +98,11 @@
         {% for artist in stats.top_artists %}
         <li class="rank-item">
           <span class="rank-index">{{ "%02d" | format(loop.index) }}</span>
+          {% if artist.image_url %}
+          <img class="avatar avatar--img" src="{{ artist.image_url }}" alt="" loading="lazy">
+          {% else %}
           <span class="avatar" aria-hidden="true">{{ artist.name[:1] | upper }}</span>
+          {% endif %}
           <div class="rank-main">
             <div class="rank-line">
               <strong>{{ artist.name }}</strong>
@@ -124,7 +128,11 @@
         {% for track in stats.top_tracks %}
         <li class="rank-item">
           <span class="rank-index">{{ "%02d" | format(loop.index) }}</span>
+          {% if track.image_url %}
+          <img class="track-badge track-badge--img" src="{{ track.image_url }}" alt="" loading="lazy">
+          {% else %}
           <span class="track-badge" aria-hidden="true">♪</span>
+          {% endif %}
           <div class="rank-main">
             <div class="rank-line"><strong>{{ track.track }}</strong></div>
             <span class="rank-sub">{{ track.artist }}</span>
@@ -268,10 +276,15 @@
         </div>
         <span class="section-note">by scrobbles</span>
       </div>
-      <ol class="compact-list">
+      <ol class="compact-list compact-list--albums">
         {% for album in stats.top_albums %}
         <li>
           <span class="compact-rank">{{ "%02d" | format(loop.index) }}</span>
+          {% if album.image_url %}
+          <img class="album-thumb album-thumb--img" src="{{ album.image_url }}" alt="" loading="lazy">
+          {% else %}
+          <span class="album-thumb album-thumb--fallback" aria-hidden="true">♪</span>
+          {% endif %}
           <div class="compact-main">
             <strong>{{ album.album }}</strong>
             <span class="muted">{{ album.artist }}</span>
@@ -321,8 +334,15 @@
       <div class="month-card{% if not item %} is-empty{% endif %}">
         <span class="month-label">{{ months[loop.index0] }}</span>
         {% if item %}
-        <strong>{{ item.artist }}</strong>
-        <span class="muted">{{ item.plays }} plays</span>
+        <div class="month-main">
+          {% if item.image_url %}
+          <img class="month-avatar" src="{{ item.image_url }}" alt="" loading="lazy">
+          {% endif %}
+          <div class="month-copy">
+            <strong>{{ item.artist }}</strong>
+            <span class="muted">{{ item.plays }} plays</span>
+          </div>
+        </div>
         {% else %}
         <strong>—</strong>
         <span class="muted">quiet month</span>

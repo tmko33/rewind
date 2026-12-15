@@ -8,6 +8,7 @@ __pycache__/
 htmlcov/
 .env
 data/exports/
+data/images/
 cards/
 *.egg-info/
 dist/

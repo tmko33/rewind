@@ -7,6 +7,7 @@ from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
+from app.config import get_settings
 from app.services.stats import YearStats
 from app.web.filters import MONTHS, WEEKDAYS, register_filters
 
@@ -122,8 +123,20 @@ def render_cards(
 
     out_dir.mkdir(parents=True, exist_ok=True)
     outputs: list[Path] = []
+    channel = (get_settings().cards_browser_channel or "").strip() or None
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch()
+        launch_kwargs: dict[str, object] = {"headless": True}
+        if channel:
+            launch_kwargs["channel"] = channel
+        try:
+            browser = playwright.chromium.launch(**launch_kwargs)
+        except Exception as exc:  # pragma: no cover - depends on local browser
+            raise RuntimeError(
+                f"Could not launch browser channel {channel!r}. Microsoft Edge must be installed "
+                "(PLAYWRIGHT uses the system Edge, no Chromium download needed). Alternatively set "
+                "CARDS_BROWSER_CHANNEL to another installed channel, or leave it empty to use a "
+                "Playwright-managed browser if you have one."
+            ) from exc
         page = browser.new_page()
         try:
             for name in names:

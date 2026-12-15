@@ -520,6 +520,14 @@ code {
   font-style: normal;
 }
 
+.avatar--img,
+.track-badge--img {
+  display: block;
+  object-fit: cover;
+  background: var(--panel-ink);
+  border: 1px solid var(--line-strong);
+}
+
 .rank-item:nth-child(4n + 2) .avatar,
 .rank-item:nth-child(4n + 2) .track-badge {
   background: #2f5bff;
@@ -816,6 +824,31 @@ code {
   align-items: center;
 }
 
+.compact-list--albums li {
+  grid-template-columns: 30px 44px minmax(0, 1fr) auto;
+}
+
+.album-thumb {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  background: var(--panel-ink);
+  border: 1px solid var(--line-strong);
+  color: var(--cyan);
+  font-family: var(--display);
+  font-size: 1.1rem;
+  line-height: 1;
+  -webkit-clip-path: polygon(0 0, 100% 0, 100% 68%, 68% 100%, 0 100%);
+  clip-path: polygon(0 0, 100% 0, 100% 68%, 68% 100%, 0 100%);
+}
+
+.album-thumb--img {
+  display: block;
+  object-fit: cover;
+}
+
 .compact-rank {
   color: var(--cyan);
   font-family: var(--display);
@@ -892,6 +925,31 @@ code {
   letter-spacing: 0.12em;
   line-height: 1.1;
   text-transform: uppercase;
+}
+
+.month-main {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.month-avatar {
+  display: block;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  object-fit: cover;
+  border: 1px solid var(--line-strong);
+  -webkit-clip-path: polygon(0 0, 100% 0, 100% 68%, 68% 100%, 0 100%);
+  clip-path: polygon(0 0, 100% 0, 100% 68%, 68% 100%, 0 100%);
+}
+
+.month-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 .month-card strong {

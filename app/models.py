@@ -39,6 +39,29 @@ class Artist(Base):
     mbid: Mapped[str | None] = mapped_column(String(64))
     genres: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     genres_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    image_path: Mapped[str | None] = mapped_column(String(512))
+    image_source: Mapped[str | None] = mapped_column(String(32))
+    image_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+
+class AlbumCover(Base):
+    """Cached album artwork plus the MusicBrainz/Cover Art Archive metadata used to find it."""
+
+    __tablename__ = "album_covers"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    album_key: Mapped[str] = mapped_column(String(1024), nullable=False, unique=True)
+    artist_name: Mapped[str] = mapped_column(String(512), nullable=False)
+    album_name: Mapped[str] = mapped_column(String(512), nullable=False)
+    release_mbid: Mapped[str | None] = mapped_column(String(64))
+    caa_release_mbid: Mapped[str | None] = mapped_column(String(64))
+    caa_id: Mapped[str | None] = mapped_column(String(64))
+    cover_path: Mapped[str | None] = mapped_column(String(512))
+    cover_source: Mapped[str | None] = mapped_column(String(32))
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
     )

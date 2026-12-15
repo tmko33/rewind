@@ -12,11 +12,18 @@ from app.db import session_scope
 from app.services.cards import render_cards
 from app.services.demo import seed_demo as run_seed_demo
 from app.services.enrich import (
+    ITunesGenreFallback,
     MusicBrainzClient,
     enrich_durations,
     enrich_genres,
 )
 from app.services.export import export_listenbrainz
+from app.services.images import (
+    ImageFetcher,
+    backfill_album_metadata_from_zip,
+    fetch_album_covers,
+    fetch_artist_images,
+)
 from app.services.stats import get_dashboard_stats, stats_to_dict
 from app.services.sync import import_lastfm_csv, sync_listenbrainz
 from app.sources.listenbrainz import ListenBrainzClient, ListenBrainzError
@@ -208,6 +215,9 @@ def enrich_command(
         None, "--durations-limit", help="Top tracks to consider (default: 300)."
     ),
     force: bool = typer.Option(False, "--force", help="Refetch values that are already cached."),
+    retry_empty: bool = typer.Option(
+        False, "--retry-empty", help="Retry artists whose previous lookup returned no genres."
+    ),
 ) -> None:
     """Enrich genres and top-track durations with MusicBrainz (1 request/second)."""
     settings = get_settings()
@@ -221,6 +231,15 @@ def enrich_command(
         if done == total or done % 10 == 0:
             typer.echo(f"  durations {done}/{total}: {name}")
 
+    genre_fallback = (
+        ITunesGenreFallback(
+            settings.user_agent,
+            timeout=settings.request_timeout_seconds,
+            sleep_seconds=settings.itunes_sleep_seconds,
+        )
+        if genres
+        else None
+    )
     try:
         with MusicBrainzClient(
             settings.musicbrainz_base_url,
@@ -231,19 +250,28 @@ def enrich_command(
             with session_scope() as session:
                 if genres:
                     total = genres_limit or settings.top_artists_genre_limit
-                    typer.echo(f"Enriching genres for up to {total} artists...")
+                    per_year = settings.top_artists_per_year_limit
+                    typer.echo(
+                        f"Enriching genres for up to {total} artists overall "
+                        f"+ top {per_year} of each year..."
+                    )
                     genre_result = enrich_genres(
                         session,
                         user_name,
                         client,
                         limit=total,
+                        per_year_limit=per_year,
+                        tz=settings.timezone,
                         force=force,
+                        retry_empty=retry_empty,
+                        genre_fallback=genre_fallback,
                         progress=genre_progress,
                     )
                     typer.echo(
                         f"Genres: {genre_result.updated} updated, "
                         f"{genre_result.skipped_cached} cached, "
                         f"{genre_result.without_mbid} without MBID, "
+                        f"{genre_result.no_genres} without genres, "
                         f"{genre_result.failed} failed."
                     )
                 if durations:
@@ -266,6 +294,105 @@ def enrich_command(
                     )
     except Exception as exc:  # noqa: BLE001 - CLI boundary
         _fail(exc)
+    finally:
+        if genre_fallback is not None:
+            genre_fallback.close()
+
+
+@app.command("images")
+def images_command(
+    user: str | None = typer.Option(None, "--user", "-u", help="Username (default: REWIND_USER)."),
+    artists_limit: int = typer.Option(
+        12, "--artists-limit", help="Top artists overall to fetch photos for."
+    ),
+    per_year_limit: int = typer.Option(
+        10, "--per-year-limit", help="Top artists of each year to fetch photos for."
+    ),
+    albums_limit: int = typer.Option(24, "--albums-limit", help="Top albums to fetch covers for."),
+    force: bool = typer.Option(False, "--force", help="Refetch images that are already cached."),
+) -> None:
+    """Download artist photos and album covers into the local media cache (data/images)."""
+    settings = get_settings()
+    user_name = _resolve_user(user)
+
+    def artist_progress(done: int, total: int, name: str) -> None:
+        if done == total or done % 5 == 0:
+            typer.echo(f"  artists {done}/{total}: {name}")
+
+    def album_progress(done: int, total: int, name: str) -> None:
+        if done == total or done % 5 == 0:
+            typer.echo(f"  albums {done}/{total}: {name}")
+
+    fetcher = ImageFetcher(
+        settings.user_agent,
+        timeout=settings.request_timeout_seconds,
+        deezer_sleep=settings.deezer_sleep_seconds,
+        itunes_sleep=settings.itunes_sleep_seconds,
+    )
+    try:
+        with session_scope() as session:
+            export_zips = (
+                sorted(
+                    settings.export_dir.glob("listenbrainz-export-*.zip"),
+                    key=lambda path: path.stat().st_mtime,
+                    reverse=True,
+                )
+                if settings.export_dir.exists()
+                else []
+            )
+            if export_zips:
+                typer.echo(f"Reading cover metadata from {export_zips[0].name}...")
+                changed = backfill_album_metadata_from_zip(session, export_zips[0])
+                typer.echo(f"  album metadata rows touched: {changed}")
+            else:
+                typer.echo(
+                    "No ListenBrainz export ZIP found in data/exports; "
+                    "covers will use Deezer/iTunes fallbacks."
+                )
+
+            typer.echo(
+                f"Fetching artist photos (top {artists_limit} overall "
+                f"+ top {per_year_limit} per year)..."
+            )
+            artist_result = fetch_artist_images(
+                session,
+                user_name,
+                fetcher,
+                settings,
+                limit=artists_limit,
+                per_year_limit=per_year_limit,
+                force=force,
+                progress=artist_progress,
+            )
+            typer.echo(
+                f"Artists: {artist_result.downloaded} downloaded, "
+                f"{artist_result.skipped_cached} cached, "
+                f"{artist_result.missing} without photo, {artist_result.failed} failed."
+            )
+
+            typer.echo(
+                f"Fetching album covers (top {albums_limit} overall, "
+                f"top {per_year_limit}/year and top tracks' albums)..."
+            )
+            album_result = fetch_album_covers(
+                session,
+                user_name,
+                fetcher,
+                settings,
+                limit=albums_limit,
+                per_year_limit=per_year_limit,
+                force=force,
+                progress=album_progress,
+            )
+            typer.echo(
+                f"Albums: {album_result.downloaded} downloaded, "
+                f"{album_result.skipped_cached} cached, "
+                f"{album_result.missing} without cover, {album_result.failed} failed."
+            )
+    except Exception as exc:  # noqa: BLE001 - CLI boundary
+        _fail(exc)
+    finally:
+        fetcher.close()
 
 
 @app.command("stats")

@@ -2,10 +2,16 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+import httpx
 from sqlalchemy import select
 
 from app.models import Artist, TrackMeta
-from app.services.enrich import MusicBrainzError, enrich_durations, enrich_genres
+from app.services.enrich import (
+    ITunesGenreFallback,
+    MusicBrainzError,
+    enrich_durations,
+    enrich_genres,
+)
 from app.services.ingest import ensure_utc, insert_scrobbles
 from app.sources.base import ScrobblePayload
 
@@ -144,6 +150,35 @@ def test_enrich_genres_limit(session) -> None:
     assert client.search_calls == []
 
 
+def test_enrich_genres_adds_top_artists_of_each_year(session) -> None:
+    def stamp(year: int, day: int) -> int:
+        return int(datetime(year, 6, day, 12, 0, tzinfo=UTC).timestamp())
+
+    insert_scrobbles(
+        session,
+        "user",
+        [
+            payload(stamp(2024, 1), "Old Favorite", "T1"),
+            payload(stamp(2024, 2), "Old Favorite", "T2"),
+            payload(stamp(2024, 3), "Old Favorite", "T3"),
+            payload(stamp(2025, 1), "2025 Star", "S1"),
+            payload(stamp(2025, 2), "2025 Star", "S2"),
+        ],
+        source="test",
+    )
+    session.commit()
+    client = FakeMusicBrainz()
+
+    overall_only = enrich_genres(session, "user", client, limit=1, now=NOW)
+    assert overall_only.candidates == 1
+    assert client.search_calls == ["Old Favorite"]
+
+    with_years = enrich_genres(session, "user", client, limit=1, per_year_limit=1, now=NOW)
+    # all-time top 1 (Old Favorite) + top 1 of 2025 (2025 Star); Old Favorite is deduplicated.
+    assert with_years.candidates == 2
+    assert "2025 Star" in client.search_calls
+
+
 def test_enrich_durations_updates_top_tracks_and_skips_next_time(session) -> None:
     seed_duration_scrobbles(session)
     client = FakeMusicBrainz()
@@ -187,6 +222,55 @@ def test_enrich_durations_updates_top_tracks_and_skips_next_time(session) -> Non
     assert forced.without_mbid == 1
     assert forced.no_length == 1
     assert client.length_calls == ["rec-1", "rec-2", "rec-1", "rec-2"]
+
+
+def test_itunes_genre_fallback_uses_exact_artist() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        term = request.url.params.get("term")
+        if term == "pasteboard":
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {"artistName": "Someone Else", "primaryGenreName": "Pop"},
+                        {"artistName": "Pasteboard", "primaryGenreName": "Rock"},
+                        {"artistName": "Pasteboard", "primaryGenreName": "Rock"},
+                        {"artistName": "Pasteboard", "primaryGenreName": "Indie Rock"},
+                    ]
+                },
+            )
+        return httpx.Response(200, json={"results": []})
+
+    fallback = ITunesGenreFallback(
+        "RewindTest/1.0",
+        sleep_seconds=0,
+        transport=httpx.MockTransport(handler),
+        sleep=lambda _: None,
+    )
+    assert fallback.lookup_genre("pasteboard") == ["Rock", "Indie Rock"]
+    assert fallback.lookup_genre("Unknown Artist") == []
+
+
+def test_enrich_genres_uses_fallback_when_musicbrainz_has_nothing(session) -> None:
+    seed_genre_scrobbles(session)
+
+    class Fallback:
+        def lookup_genre(self, artist_name: str) -> list[str]:
+            return ["indie"] if artist_name == "Mystery" else []
+
+    result = enrich_genres(
+        session,
+        "user",
+        FakeMusicBrainz(),
+        limit=10,
+        genre_fallback=Fallback(),  # type: ignore[arg-type]
+        now=NOW,
+    )
+    assert result.updated == 3
+    assert result.failed == 0
+    mystery = session.scalar(select(Artist).where(Artist.name == "Mystery"))
+    assert mystery is not None
+    assert mystery.genres == ["indie"]
 
 
 def test_enrich_durations_limit(session) -> None:

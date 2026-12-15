@@ -10,7 +10,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Artist, Scrobble, TrackMeta
+from app.models import AlbumCover, Artist, Scrobble, TrackMeta
 from app.sources.base import ScrobblePayload
 
 _CHUNK_SIZE = 400
@@ -28,6 +28,11 @@ def artist_key(name: str) -> str:
 @lru_cache(maxsize=200_000)
 def track_key(artist: str, track: str) -> str:
     return f"{normalize_text(artist)}\x1f{normalize_text(track)}"
+
+
+@lru_cache(maxsize=100_000)
+def album_key(artist: str, album: str) -> str:
+    return f"{normalize_text(artist)}\x1f{normalize_text(album)}"
 
 
 def ensure_utc(value: datetime) -> datetime:
@@ -107,12 +112,34 @@ def insert_scrobbles(
 
     artist_info: dict[str, tuple[str, str | None]] = {}
     track_info: dict[str, tuple[str, str, str | None, int | None]] = {}
+    album_info: dict[str, tuple[str, str, str | None, str | None, str | None]] = {}
     for _, payload in new_items:
         akey = artist_key(payload.artist_name)
         artist_name = payload.artist_name.strip()
         current_artist = artist_info.get(akey)
         if current_artist is None or (current_artist[1] is None and payload.artist_mbid):
             artist_info[akey] = (artist_name, payload.artist_mbid)
+
+        album_name = payload.album_name.strip() if payload.album_name else None
+        if album_name and (payload.release_mbid or payload.caa_release_mbid or payload.caa_id):
+            albkey = album_key(artist_name, album_name)
+            current_album = album_info.get(albkey)
+            if current_album is None:
+                album_info[albkey] = (
+                    artist_name,
+                    album_name,
+                    payload.release_mbid,
+                    payload.caa_release_mbid,
+                    payload.caa_id,
+                )
+            else:
+                album_info[albkey] = (
+                    current_album[0],
+                    current_album[1],
+                    current_album[2] or payload.release_mbid,
+                    current_album[3] or payload.caa_release_mbid,
+                    current_album[4] or payload.caa_id,
+                )
 
         tkey = track_key(payload.artist_name, payload.track_name)
         track_name = payload.track_name.strip()
@@ -166,6 +193,35 @@ def insert_scrobbles(
             ):
                 track.duration_ms = duration_ms
                 track.duration_source = source
+
+    if album_info:
+        existing_albums = _load_by(session, AlbumCover, "album_key", list(album_info.keys()))
+        for albkey, (
+            artist_name,
+            album_name,
+            release_mbid,
+            caa_release_mbid,
+            caa_id,
+        ) in album_info.items():
+            cover = existing_albums.get(albkey)
+            if cover is None:
+                session.add(
+                    AlbumCover(
+                        album_key=albkey,
+                        artist_name=artist_name,
+                        album_name=album_name,
+                        release_mbid=release_mbid,
+                        caa_release_mbid=caa_release_mbid,
+                        caa_id=caa_id,
+                    )
+                )
+            else:
+                if release_mbid and not cover.release_mbid:
+                    cover.release_mbid = release_mbid
+                if caa_release_mbid and not cover.caa_release_mbid:
+                    cover.caa_release_mbid = caa_release_mbid
+                if caa_id and not cover.caa_id:
+                    cover.caa_id = caa_id
 
     for fingerprint, payload in new_items:
         session.add(

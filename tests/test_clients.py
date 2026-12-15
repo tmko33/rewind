@@ -40,6 +40,9 @@ def test_parse_listen_prefers_mbid_mapping_and_reads_duration() -> None:
             mapping={
                 "recording_mbid": "mapped-recording",
                 "artist_mbids": ["mapped-artist"],
+                "release_mbid": "mapped-release",
+                "caa_release_mbid": "caa-release",
+                "caa_id": 12345678901,
             },
         )
     )
@@ -52,6 +55,9 @@ def test_parse_listen_prefers_mbid_mapping_and_reads_duration() -> None:
     assert listen.artist_mbid == "mapped-artist"
     assert listen.recording_mbid == "mapped-recording"
     assert listen.duration_ms == 180_000
+    assert listen.release_mbid == "mapped-release"
+    assert listen.caa_release_mbid == "caa-release"
+    assert listen.caa_id == "12345678901"
 
 
 def test_parse_listen_falls_back_to_additional_info() -> None:
@@ -288,6 +294,40 @@ def test_musicbrainz_client_search_genres_and_length() -> None:
     assert all(request.headers["User-Agent"] == "RewindTest/1.0" for request in requests)
     assert all(request.url.params.get("fmt") == "json" for request in requests)
     assert len(sleeps) == len(requests)
+
+
+def test_musicbrainz_search_artist_matches_name_variants() -> None:
+    queries: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        query = request.url.params.get("query", "")
+        queries.append(query)
+        if "\u6771\u4eac" in query:
+            return httpx.Response(200, json={"artists": []})
+        if "Tokyo Shoegazer" in query:
+            return httpx.Response(
+                200, json={"artists": [{"id": "mbid-tokyo", "name": "Tokyo Shoegazer"}]}
+            )
+        if "KinokoTeikoku" in query:
+            return httpx.Response(
+                200, json={"artists": [{"id": "mbid-kinoko", "name": "Kinokoteikoku"}]}
+            )
+        return httpx.Response(200, json={"artists": []})
+
+    client = MusicBrainzClient(
+        "https://mb.test",
+        "RewindTest/1.0",
+        sleep_seconds=0,
+        transport=httpx.MockTransport(handler),
+        sleep=lambda _: None,
+    )
+
+    # "東京酒吐座(Tokyo Shoegazer)" must fall back to the romanized alias in parentheses.
+    japanese_name = "\u6771\u4eac\u9152\u5410\u5ea7(Tokyo Shoegazer)"
+    assert client.search_artist(japanese_name) == "mbid-tokyo"
+    assert client.search_artist("KinokoTeikoku") == "mbid-kinoko"
+    assert client.search_artist("Nobody At All") is None
+    assert any("Tokyo Shoegazer" in query for query in queries)
 
 
 def test_musicbrainz_client_raises_on_server_error() -> None:

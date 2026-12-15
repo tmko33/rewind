@@ -13,3 +13,6 @@ class ScrobblePayload:
     artist_mbid: str | None = None
     recording_mbid: str | None = None
     duration_ms: int | None = None
+    release_mbid: str | None = None
+    caa_release_mbid: str | None = None
+    caa_id: str | None = None

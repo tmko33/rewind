@@ -48,6 +48,10 @@ def parse_listen(raw: dict[str, Any]) -> ScrobblePayload | None:
         artist_mbid = None
         if isinstance(artist_mbids, list) and artist_mbids:
             artist_mbid = _clean_str(artist_mbids[0])
+        release_mbid = _clean_str(mapping.get("release_mbid") or additional.get("release_mbid"))
+        caa_release_mbid = _clean_str(mapping.get("caa_release_mbid"))
+        raw_caa_id = mapping.get("caa_id")
+        caa_id = str(raw_caa_id) if raw_caa_id not in (None, "") else None
 
         duration_ms: int | None = None
         raw_duration = additional.get("duration_ms")
@@ -72,6 +76,9 @@ def parse_listen(raw: dict[str, Any]) -> ScrobblePayload | None:
             artist_mbid=artist_mbid,
             recording_mbid=recording_mbid,
             duration_ms=duration_ms,
+            release_mbid=release_mbid,
+            caa_release_mbid=caa_release_mbid,
+            caa_id=caa_id,
         )
     except (TypeError, ValueError, KeyError):
         return None
