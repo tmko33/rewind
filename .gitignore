@@ -9,7 +9,7 @@ htmlcov/
 .env
 data/exports/
 data/images/
-cards/
+/cards/
 *.egg-info/
 dist/
 build/

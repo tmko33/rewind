@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <style>{{ font_css | safe }}
+{{ css | safe }}</style>
+</head>
+<body class="card card--story card--artists">
+  <div class="card-stripes" aria-hidden="true"></div>
+  <div class="card-slash" aria-hidden="true"></div>
+
+  <header class="card-top">
+    <span class="card-brand"><span class="slash">//</span> REWIND</span>
+    <span class="card-user">{{ stats.user_name }}</span>
+  </header>
+
+  <main class="card-body">
+    <p class="card-eyebrow">TOP ARTISTS</p>
+    <h1 class="card-year card-year--small">{{ stats.year }}</h1>
+
+    {% if stats.top_artists %}
+    {% set top_plays = stats.top_artist.plays or 1 %}
+    <ol class="card-rank-list">
+      {% for artist in stats.top_artists[:5] %}
+      <li class="card-rank">
+        <span class="card-rank-num">{{ "%02d" | format(loop.index) }}</span>
+        <div class="card-rank-main">
+          <div class="card-rank-line">
+            <strong>{{ artist.name }}</strong>
+            <span>{{ artist.plays }} plays</span>
+          </div>
+          <div class="card-rank-bar"><span style="width: {{ (artist.plays / top_plays * 100) | round(1) }}%"></span></div>
+          {% if artist.genre %}<span class="card-rank-genre">{{ artist.genre | title }}</span>{% endif %}
+        </div>
+      </li>
+      {% endfor %}
+    </ol>
+    {% else %}
+    <p class="card-empty">No artists recorded in {{ stats.year }}.</p>
+    {% endif %}
+
+    <p class="card-foot">
+      <span class="slash">//</span> {{ stats.total_scrobbles | number }} scrobbles · {{ stats.unique_artists }} artists · {{ stats.active_days }} active days
+    </p>
+  </main>
+</body>
+</html>

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <style>{{ font_css | safe }}
+{{ css | safe }}</style>
+</head>
+<body class="card card--og">
+  <div class="card-stripes" aria-hidden="true"></div>
+  <div class="og-art" style="background-image:url('{{ hero_uri }}')" aria-hidden="true"></div>
+
+  <div class="og-left">
+    <span class="card-brand"><span class="slash">//</span> REWIND</span>
+    <p class="card-eyebrow">MY YEAR IN MUSIC</p>
+    <h1 class="og-year">{{ stats.year }}</h1>
+    {% if stats.has_data %}
+    <p class="og-line">
+      {{ stats.total_scrobbles | number }} scrobbles · {{ stats.listening_time_ms | duration_compact }} · {{ stats.unique_artists }} artists
+    </p>
+    {% else %}
+    <p class="og-line">No scrobbles recorded in {{ stats.year }}.</p>
+    {% endif %}
+  </div>
+
+  <div class="og-right">
+    {% if stats.has_data %}
+    <div class="og-stat">
+      <span class="card-label">TOP ARTIST</span>
+      <strong>{{ stats.top_artist.name }}</strong>
+    </div>
+    <div class="og-stat">
+      <span class="card-label">TOP TRACK</span>
+      <strong>{{ stats.top_track.track }}</strong>
+    </div>
+    <div class="og-stat">
+      <span class="card-label">TOP GENRE</span>
+      <strong>{{ stats.top_genre | title if stats.top_genre else "—" }}</strong>
+    </div>
+    {% endif %}
+  </div>
+</body>
+</html>

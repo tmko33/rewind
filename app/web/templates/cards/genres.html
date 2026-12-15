@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <style>{{ font_css | safe }}
+{{ css | safe }}</style>
+</head>
+<body class="card card--story card--genres">
+  <div class="card-stripes" aria-hidden="true"></div>
+  <div class="card-slash" aria-hidden="true"></div>
+
+  <header class="card-top">
+    <span class="card-brand"><span class="slash">//</span> REWIND</span>
+    <span class="card-user">{{ stats.user_name }}</span>
+  </header>
+
+  <main class="card-body">
+    <p class="card-eyebrow">GENRE DNA</p>
+    <h1 class="card-year card-year--small">{{ stats.year }}</h1>
+
+    {% if stats.genres %}
+    {% set top_genre_share = stats.genres[0].share or 1 %}
+    <div class="card-genres">
+      {% for genre in stats.genres %}
+      <div class="card-genre">
+        <div class="card-genre-head">
+          <strong>{{ genre.name | title }}</strong>
+          <span>{{ (genre.share * 100) | round(1) }}%</span>
+        </div>
+        <div class="card-genre-bar"><span style="width: {{ (genre.share / top_genre_share * 100) | round(1) }}%"></span></div>
+      </div>
+      {% endfor %}
+    </div>
+
+    <div class="card-spotlight card-spotlight--compact">
+      <span class="card-label">TOP GENRE</span>
+      <strong class="card-spotlight-name">{{ stats.top_genre | title }}</strong>
+      <span class="card-spotlight-meta">{{ (stats.genre_coverage * 100) | round(0) | int }}% of plays mapped to a genre</span>
+    </div>
+    {% else %}
+    <p class="card-empty">No genre data yet. Run <code>rewind enrich</code>.</p>
+    {% endif %}
+
+    <p class="card-foot">
+      <span class="slash">//</span> {{ stats.total_scrobbles | number }} scrobbles · {{ stats.unique_artists }} artists
+    </p>
+  </main>
+</body>
+</html>
