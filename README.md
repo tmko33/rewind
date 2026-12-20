@@ -2,16 +2,31 @@
 
 **Your listening year, self-hosted.** A Wrapped-style dashboard built from your ListenBrainz history, enriched with MusicBrainz, with shareable cards — wrapped in a Persona 3 Reload-inspired interface (cobalt blue, cyan, sharp diagonals, condensed italic type) for a personal fan project.
 
+**Live public preview:** [rewind-tmko33-fntr.onrender.com/explore](https://rewind-tmko33-fntr.onrender.com/explore)  
+**Case study:** [English](docs/CASE_STUDY.md) · [Español](docs/CASE_STUDY.es.md)
+
 <p>
   <img src="docs/dashboard.png" alt="Rewind dashboard" width="760">
-  <img src="docs/card-summary.png" alt="Rewind summary card" width="200">
+  <img src="docs/card-summary-square.png" alt="Rewind square recap card" width="260">
 </p>
 
 <p>
-  <img src="docs/card-og.png" alt="Rewind Open Graph card" width="420">
-  <img src="docs/card-top-artists.png" alt="Rewind top artists card" width="140">
-  <img src="docs/card-genres.png" alt="Rewind genres card" width="140">
+  <img src="docs/share-panel.png" alt="Rewind share panel with nine card downloads" width="720">
 </p>
+
+<p>
+  <img src="docs/card-top-tracks.png" alt="Rewind top tracks card" width="128">
+  <img src="docs/card-listening-clock.png" alt="Rewind listening clock card" width="128">
+  <img src="docs/card-year-in-numbers.png" alt="Rewind year in numbers card" width="128">
+  <img src="docs/card-summary.png" alt="Rewind summary card" width="128">
+  <img src="docs/card-og.png" alt="Rewind Open Graph card" width="270">
+</p>
+
+<p>
+  <img src="docs/explore.png" alt="Rewind public preview landing page" width="620">
+</p>
+
+*Screenshots use the synthetic `demo` user, not personal listening data.*
 
 ## Why ListenBrainz?
 
