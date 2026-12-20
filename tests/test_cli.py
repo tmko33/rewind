@@ -45,6 +45,8 @@ def test_cli_enrich_help_lists_all_durations() -> None:
     assert result.exit_code == 0
     output = ANSI_RE.sub("", result.output)
     assert "--all-durations" in output
+    assert "--retry-unresolved" in output
+    assert "--mb-search" in output
     assert "--durations-limit" in output
 
 

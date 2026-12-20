@@ -227,6 +227,16 @@ def enrich_command(
         "--all-durations",
         help="Backfill every track missing an exact duration (ignores --durations-limit).",
     ),
+    retry_unresolved: bool = typer.Option(
+        False,
+        "--retry-unresolved",
+        help="Retry tracks checked earlier without an exact duration.",
+    ),
+    mb_search: bool = typer.Option(
+        True,
+        "--mb-search/--no-mb-search",
+        help="With --retry-unresolved, search MusicBrainz for tracks without a recording MBID.",
+    ),
     force: bool = typer.Option(False, "--force", help="Refetch values that are already cached."),
     retry_empty: bool = typer.Option(
         False, "--retry-empty", help="Retry artists whose previous lookup returned no genres."
@@ -326,6 +336,8 @@ def enrich_command(
                         limit=batch_limit,
                         musicbrainz_limit=settings.top_tracks_duration_limit,
                         force=force,
+                        retry_unresolved=retry_unresolved,
+                        mb_search=mb_search,
                         progress=duration_progress,
                     )
                     typer.echo(

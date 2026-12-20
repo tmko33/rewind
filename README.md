@@ -33,11 +33,11 @@ Rewind reads recent listens without a token for public ListenBrainz profiles. On
 - **Persona 3 Reload-inspired interface**: cobalt/cyan palette, angular cut panels, condensed italic display type, the key art as hero, and playfully skewed accents. No blurry gradient soup.
 - **Artist photos and album covers**: fetched once by `rewind images` and cached locally in `data/images/` (served from `/media`). Top artists get Deezer photos; album covers come from the Cover Art Archive (using ListenBrainz `caa_id` metadata), falling back to Deezer and iTunes. Artwork is also mirrored into the `media_blobs` table in Postgres, so ephemeral hosts like Render keep serving images after deploys and restarts. Missing artwork gracefully falls back to angular initial/note tiles.
 - MusicBrainz enrichment: genres for the top 150 artists overall **plus the top 20 of each year**, with name-variant matching (e.g. `東京酒吐座(Tokyo Shoegazer)` → `Tokyo Shoegazer`). When MusicBrainz has no genres/tags for an artist, an iTunes album-genre fallback fills the tag.
-- **Exact durations at scale:** ListenBrainz listen metadata first, then MusicBrainz for the top 300 tracks (1 req/s), then Deezer (album tracklist first, strict track search as fallback) and iTunes Search with strict artist/title matching. `rewind enrich --all-durations` backfills every unresolved track in resumable batches. Anything still unresolved is estimated from the artist's median exact duration (or 3:30 if the artist has none) and clearly labelled; the dashboard shows **“exact for X% of scrobbles”**.
+- **Exact durations at scale:** ListenBrainz listen metadata first, then MusicBrainz for the top 300 tracks (1 req/s), then Deezer (album tracklist first, strict track search as fallback) and iTunes Search with strict artist/title matching (bracketed title variants such as “album version” are matched too). `rewind enrich --all-durations` backfills every unresolved track in resumable batches; `--retry-unresolved` revisits previously checked tracks, resolves every stored recording MBID through MusicBrainz and searches MusicBrainz by artist + release for tracks without one (`--no-mb-search` skips the search). Anything still unresolved is estimated from the artist's median exact duration (or 3:30 if the artist has none) and clearly labelled; the dashboard shows **“exact for X% of scrobbles”**.
 - Share cards rendered to PNG with Playwright using the installed **Microsoft Edge** (`channel="msedge"`): 1080×1920 story cards and a 1200×630 Open Graph card, with the same P3R-inspired visual language. No Chromium download needed.
 - HTMX year switching with partial swaps; Chart.js charts; JSON stats endpoint.
 - **Optional HTTP Basic Auth** (`BASIC_AUTH_USERNAME` / `BASIC_AUTH_PASSWORD`) protecting the dashboard, JSON API and share card previews while keeping health checks, static files and `/media` public. Disabled when either variable is empty.
-- **Render-ready**: Dockerfile honors `$PORT`, applies migrations on boot, `render.yaml` Blueprint, `/healthz` health check, and Postgres-backed media for ephemeral filesystems. Pair it with hosted Postgres (Neon). A `keepalive.yml` workflow pings `/healthz` every 10 minutes to avoid free-tier cold starts.
+- **Render-ready**: Dockerfile honors `$PORT`, applies migrations on boot, `render.yaml` Blueprint, `/healthz` health check, and Postgres-backed media for ephemeral filesystems. Pair it with hosted Postgres (Neon).
 - **Fast pages:** `rewind refresh` precomputes yearly stats into `stats_cache` so the dashboard, API and cards read cached JSON instead of scanning every scrobble; artwork is resized to compact progressive JPEGs (artists ≤320px, albums ≤480px), served from an in-process blob cache when stored in Postgres, and sent with long-lived browser cache headers. Static fonts/artwork are cached for 7 days, CSS/JS for 1 hour.
 - Postgres + Alembic, CLI, Docker Compose, pytest suite and GitHub Actions.
 
@@ -106,6 +106,7 @@ docker compose exec app rewind seed-demo --reset
    rewind sync       # incremental: recent listens (no token needed for public profiles)
    rewind enrich     # genres + durations (next 300 unresolved tracks; cached, resumable)
    rewind enrich --all-durations   # optional: backfill every track missing an exact length
+   rewind enrich --all-durations --retry-unresolved   # retry checked tracks (MusicBrainz MBID/search)
    rewind images     # artist photos + album covers into data/images/ (cached, resumable)
    ```
    `rewind enrich --all-durations` is resumable and safe to re-run: every checked track is marked so the next run continues where the last one stopped. It can take a while on large libraries (Deezer/iTunes are rate-limited on purpose). If you imported listens before genre enrichment improved, run `rewind enrich --retry-empty` to retry artists whose genre lookup previously came back empty. `rewind images` automatically reads Cover Art Archive ids from the newest export ZIP in `data/exports/`.
@@ -146,7 +147,7 @@ Timestamps can be Unix seconds or milliseconds, ISO-8601, or formats such as `15
 | `rewind export` | Full-history import through the ListenBrainz Export API (requires `LISTENBRAINZ_TOKEN`). |
 | `rewind sync` | Incremental sync of recent listens; stops at the last stored timestamp. `--max-pages` caps a large gap. |
 | `rewind import-lastfm FILE` | Import a Last.fm CSV export. |
-| `rewind enrich` | Fetch MusicBrainz genres (top artists overall + top artists of each year, with an iTunes fallback) and exact durations (MusicBrainz top tracks → Deezer → iTunes). Resolves the next 300 unresolved tracks by default; `--all-durations` backfills all of them. `--no-genres`, `--no-durations`, `--genres-limit`, `--durations-limit`, `--retry-empty`, `--force`. |
+| `rewind enrich` | Fetch MusicBrainz genres (top artists overall + top artists of each year, with an iTunes fallback) and exact durations (MusicBrainz top tracks → Deezer → iTunes). Resolves the next 300 unresolved tracks by default; `--all-durations` backfills all of them; `--retry-unresolved` retries tracks checked earlier without an exact length and enables MusicBrainz MBID + artist/recording search (`--no-mb-search` skips the search). `--no-genres`, `--no-durations`, `--genres-limit`, `--durations-limit`, `--retry-empty`, `--force`. |
 | `rewind images` | Populate the local media cache (`data/images/`): artist photos (Deezer) and album covers (Cover Art Archive → Deezer → iTunes), downscaled to compact JPEGs, then mirror referenced files into Postgres `media_blobs`. `--optimize` re-encodes existing large cached JPEGs in place before syncing; `--artists-limit`, `--per-year-limit`, `--albums-limit`, `--force`. |
 | `rewind refresh` | Automation pipeline for cron/CI: optional full export (`--full-export`), incremental sync, genres + duration batch enrichment (`--retry-empty` by default) and images + `media_blobs` sync. `--all-durations`, `--durations-limit`, `--max-pages`, `--skip-sync`, `--skip-enrich`, `--skip-images`, `--no-retry-empty`. |
 | `rewind stats` | Print a year summary; `--json` prints the full stats payload. |
@@ -219,7 +220,7 @@ Rewind is ready for a free Render web service backed by a hosted Postgres databa
 
 Notes:
 
-- Render free web services spin down after 15 minutes without traffic and wake in about one minute on the next request. The `keepalive.yml` workflow pings `/healthz` every 10 minutes to keep it warm; in 31-day months this consumes almost all of the 750 free instance hours (744 h), so remove that workflow if you prefer cold starts or need the headroom for other free services.
+- Render free web services spin down after 15 minutes without traffic and wake in about one minute on the next request, so the first visit after an idle period can take 30–60 s. Keeping a free instance warm 24/7 would consume almost all 750 free instance hours in a 31-day month, so Rewind lets the service sleep instead; cached stats and artwork make the first page after wake-up fast.
 - The container filesystem is ephemeral, so downloaded artwork is served from `media_blobs` in Postgres when the local `data/images/` cache is gone. `rewind images` uploads referenced files automatically, so run it from CI or against the hosted `DATABASE_URL`.
 - The web service never needs `LISTENBRAINZ_TOKEN`; keep it in GitHub Actions secrets for sync/export jobs.
 - `rewind refresh` warms `stats_cache` after every run, so the first page view after a wake-up does not have to scan all scrobbles. If you run CLI updates manually, run `rewind refresh` (or hit the page) to refresh the cache.
@@ -236,7 +237,6 @@ Notes:
   - Each run applies migrations (`alembic upgrade head`) and executes `rewind refresh`: incremental sync, genre/duration batch enrichment and image refresh mirrored into `media_blobs`.
   - Manual dispatch inputs: `full_export=true` imports the full history through the ListenBrainz Export API before refreshing; `all_durations=true` backfills every unresolved track duration (slow, resumable).
   - A `rewind-sync` concurrency group prevents overlapping runs, and the job timeout is 300 minutes.
-- **`keepalive.yml`** pings `https://rewind-tmko33-fntr.onrender.com/healthz` every 10 minutes (and on manual dispatch) to prevent Render free cold starts. Update the URL if you deploy under a different name.
 
 ## Project structure
 
@@ -270,7 +270,7 @@ app/
         ├── img/           # Persona 3 Reload hero key art
         └── fonts/         # self-hosted Barlow / Barlow Condensed (OFL)
 alembic/                   # migrations 0001_initial .. 0005_stats_cache
-tests/                     # 88 pytest tests
+tests/                     # 92 pytest tests
 ```
 
 ## Development

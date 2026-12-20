@@ -27,6 +27,7 @@ def payload(
     *,
     album: str | None = None,
     recording_mbid: str | None = None,
+    duration_ms: int | None = None,
 ) -> ScrobblePayload:
     return ScrobblePayload(
         listened_at=datetime.fromtimestamp(ts, tz=UTC),
@@ -34,6 +35,7 @@ def payload(
         track_name=track,
         album_name=album,
         recording_mbid=recording_mbid,
+        duration_ms=duration_ms,
     )
 
 
@@ -436,3 +438,207 @@ def test_enrich_durations_provider_error_is_retryable(session_factory) -> None:
         assert track.duration_ms == 123_000
         assert track.duration_source == "deezer"
         assert ensure_utc(track.duration_checked_at) == NOW
+
+
+def test_duration_clients_match_bracketed_title_variants() -> None:
+    deezer_queries: list[str] = []
+
+    def deezer_handler(request: httpx.Request) -> httpx.Response:
+        query = request.url.params.get("q", "")
+        deezer_queries.append(query)
+        if "film A moment" in query:
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "title": "film A moment (album version)",
+                            "duration": 478,
+                            "artist": {"name": "TK from Ling tosite sigure"},
+                        },
+                        {
+                            "title": "film A moment",
+                            "duration": 479,
+                            "artist": {"name": "TK from Ling tosite sigure"},
+                        },
+                    ]
+                },
+            )
+        return httpx.Response(200, json={"data": []})
+
+    deezer = DeezerDurationClient(
+        sleep_seconds=0, sleep=lambda _: None, transport=httpx.MockTransport(deezer_handler)
+    )
+    assert (
+        deezer.search_track_duration("TK from Ling tosite sigure", "film A moment (album version)")
+        == 478_000
+    )
+    assert '"film A moment"' in deezer_queries[0]
+    assert "album version" not in deezer_queries[0]
+
+    def itunes_handler(request: httpx.Request) -> httpx.Response:
+        term = request.url.params.get("term", "")
+        if "film A moment" in term:
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {
+                            "artistName": "TK from Ling tosite sigure",
+                            "trackName": "film A moment (album version)",
+                            "trackTimeMillis": 478_000,
+                            "collectionName": "flowering",
+                        }
+                    ]
+                },
+            )
+        return httpx.Response(200, json={"results": []})
+
+    itunes = ITunesDurationClient(
+        sleep_seconds=0, sleep=lambda _: None, transport=httpx.MockTransport(itunes_handler)
+    )
+    assert (
+        itunes.lookup_duration(
+            "TK from Ling tosite sigure", "film A moment (album version)", album_name="flowering"
+        )
+        == 478_000
+    )
+
+
+class FakeMusicBrainzSearch:
+    def __init__(
+        self,
+        *,
+        artists: dict[str, str | None] | None = None,
+        recording_lengths: dict[str, int | None] | None = None,
+        search_lengths: dict[tuple[str, str], int | None] | None = None,
+    ) -> None:
+        self.artists = artists or {}
+        self.recording_lengths = recording_lengths or {}
+        self.search_lengths = search_lengths or {}
+        self.length_calls: list[str] = []
+        self.search_artist_calls: list[str] = []
+        self.search_recording_calls: list[tuple[str, str, str | None]] = []
+
+    def get_recording_length(self, mbid: str) -> int | None:
+        self.length_calls.append(mbid)
+        return self.recording_lengths.get(mbid)
+
+    def search_artist(self, name: str) -> str | None:
+        self.search_artist_calls.append(name)
+        return self.artists.get(name)
+
+    def search_recording_length(
+        self, artist_mbid: str, track_name: str, *, album_name: str | None = None
+    ) -> int | None:
+        self.search_recording_calls.append((artist_mbid, track_name, album_name))
+        return self.search_lengths.get((artist_mbid, track_name))
+
+
+def test_enrich_durations_retry_unresolved_uses_musicbrainz_ids_and_search(session) -> None:
+    insert_scrobbles(
+        session,
+        "user",
+        [
+            payload(10, "Exact Artist", "Exact Track", duration_ms=123_000),
+            payload(20, "MBID Artist", "MBID Retry", recording_mbid="rec-retry"),
+            payload(30, "KinokoTeikoku", "ドライブ", album="猫とアレルギー"),
+            payload(40, "Unknown Artist", "Still Unknown"),
+        ],
+        source="test",
+    )
+    session.commit()
+    past = datetime(2026, 12, 1, tzinfo=UTC)
+    for track in session.scalars(select(TrackMeta)).all():
+        if not (track.duration_ms and track.duration_ms > 0):
+            track.duration_checked_at = past
+    session.commit()
+
+    mb = FakeMusicBrainzSearch(
+        artists={"KinokoTeikoku": "artist-kinoko"},
+        recording_lengths={"rec-retry": 180_000},
+        search_lengths={("artist-kinoko", "ドライブ"): 263_306},
+    )
+    deezer = FakeDeezerDurations()
+    itunes = FakeITunesDurations()
+
+    skipped = enrich_durations(
+        session, "user", mb, deezer=deezer, itunes=itunes, limit=None, now=NOW
+    )
+    assert skipped.candidates == 0
+    assert skipped.considered == 0
+    assert skipped.skipped_cached == 4
+    assert mb.length_calls == []
+    assert mb.search_artist_calls == []
+
+    result = enrich_durations(
+        session,
+        "user",
+        mb,
+        deezer=deezer,
+        itunes=itunes,
+        limit=None,
+        retry_unresolved=True,
+        now=NOW,
+    )
+    assert (result.candidates, result.considered, result.updated) == (3, 3, 2)
+    assert result.skipped_cached == 1
+    assert result.from_musicbrainz == 2
+    assert result.without_mbid == 1
+    assert result.unresolved == 1
+    assert result.failed == 0
+    assert mb.length_calls == ["rec-retry"]
+    assert mb.search_artist_calls == ["KinokoTeikoku", "Unknown Artist"]
+    assert mb.search_recording_calls == [("artist-kinoko", "ドライブ", "猫とアレルギー")]
+    assert deezer.album_calls == []
+    assert deezer.track_calls == [("Unknown Artist", "Still Unknown")]
+    assert itunes.calls == [("Unknown Artist", "Still Unknown", None)]
+
+    tracks = {track.track_name: track for track in session.scalars(select(TrackMeta)).all()}
+    assert (tracks["Exact Track"].duration_ms, tracks["Exact Track"].duration_source) == (
+        123_000,
+        "test",
+    )
+    assert (tracks["MBID Retry"].duration_ms, tracks["MBID Retry"].duration_source) == (
+        180_000,
+        "musicbrainz",
+    )
+    assert (tracks["ドライブ"].duration_ms, tracks["ドライブ"].duration_source) == (
+        263_306,
+        "musicbrainz",
+    )
+    assert tracks["Still Unknown"].duration_ms is None
+    assert ensure_utc(tracks["Still Unknown"].duration_checked_at) == NOW
+
+
+def test_enrich_durations_retry_without_mb_search_skips_search(session_factory) -> None:
+    with session_factory() as db_session:
+        insert_scrobbles(
+            db_session,
+            "user",
+            [payload(1, "Artist", "Track")],
+            source="test",
+        )
+        db_session.commit()
+        track = db_session.scalar(select(TrackMeta).where(TrackMeta.track_name == "Track"))
+        assert track is not None
+        track.duration_checked_at = datetime(2026, 12, 1, tzinfo=UTC)
+        db_session.commit()
+        mb = FakeMusicBrainzSearch()
+
+        result = enrich_durations(
+            db_session,
+            "user",
+            mb,
+            limit=None,
+            retry_unresolved=True,
+            mb_search=False,
+            now=NOW,
+        )
+
+        assert result.considered == 1
+        assert result.updated == 0
+        assert result.unresolved == 1
+        assert result.without_mbid == 1
+        assert mb.search_artist_calls == []
+        assert mb.search_recording_calls == []

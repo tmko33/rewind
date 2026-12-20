@@ -43,6 +43,21 @@ def _query_term(value: str) -> str:
     return " ".join(value.replace('"', " ").split())
 
 
+def _title_keys(value: str) -> set[str]:
+    return {key for variant in name_variants(value) if (key := match_key(variant))}
+
+
+def _title_queries(value: str) -> list[str]:
+    """Search-friendly title variants: bracketed suffix removed first, then the full title."""
+    base = " ".join(value.split())
+    stripped = " ".join(_BRACKETS_RE.sub(" ", base).split())
+    queries: list[str] = []
+    for candidate in (stripped, base):
+        if candidate and candidate not in queries:
+            queries.append(candidate)
+    return queries or [base]
+
+
 def name_variants(name: str) -> list[str]:
     """Name variants used when an artist is written with a translated alias or punctuation."""
     base = " ".join(name.split())
@@ -139,15 +154,17 @@ class MusicBrainzClient:
 
     def search_artist(self, name: str) -> str | None:
         variants = name_variants(name)
-        target_keys = {match_key(variant) for variant in variants}
+        target_keys = {match_key(variant) for variant in variants} - {""}
         for variant in variants:
-            query = f'artist:"{variant.replace(chr(34), "")}"'
-            data = self._request_json("/artist", {"query": query, "limit": 5})
+            data = self._request_json("/artist", {"query": variant, "limit": 5})
             if not isinstance(data, dict):
                 continue
             for artist in data.get("artists") or []:
-                candidate_name = str(artist.get("name") or "")
-                if match_key(candidate_name) in target_keys:
+                candidate_keys = {
+                    match_key(str(artist.get("name") or "")),
+                    match_key(str(artist.get("sort-name") or "")),
+                } - {""}
+                if candidate_keys & target_keys:
                     mbid = artist.get("id")
                     if mbid:
                         return str(mbid)
@@ -184,6 +201,43 @@ class MusicBrainzClient:
             return int(length) if length is not None else None
         except (TypeError, ValueError):
             return None
+
+    def search_recording_length(
+        self, artist_mbid: str, track_name: str, *, album_name: str | None = None
+    ) -> int | None:
+        """Find a recording by artist MBID + title, preferring a matching release."""
+        title_keys = _title_keys(track_name)
+        album_keys = (
+            {match_key(variant) for variant in name_variants(album_name)} - {""}
+            if album_name
+            else set()
+        )
+        for query_title in _title_queries(track_name):
+            query = f'arid:{artist_mbid} AND recording:"{_query_term(query_title)}"'
+            data = self._request_json("/recording", {"query": query, "limit": 10})
+            if not isinstance(data, dict):
+                continue
+            fallback: int | None = None
+            for recording in data.get("recordings") or []:
+                if not isinstance(recording, dict):
+                    continue
+                if match_key(str(recording.get("title") or "")) not in title_keys:
+                    continue
+                length_ms = _positive_int(recording.get("length"))
+                if length_ms is None:
+                    continue
+                releases = recording.get("releases") or []
+                if album_keys and any(
+                    isinstance(release, dict)
+                    and match_key(str(release.get("title") or "")) in album_keys
+                    for release in releases
+                ):
+                    return length_ms
+                if fallback is None:
+                    fallback = length_ms
+            if fallback is not None:
+                return fallback
+        return None
 
 
 class ITunesGenreFallback:
@@ -414,20 +468,21 @@ class DeezerDurationClient(_JsonHttpClient):
 
     def search_track_duration(self, artist_name: str, track_name: str) -> int | None:
         artist_keys = {match_key(variant) for variant in name_variants(artist_name)}
-        target_title = match_key(track_name)
-        query = f'artist:"{_query_term(artist_name)}" track:"{_query_term(track_name)}"'
-        data = self._get_json("/search/track", {"q": query, "limit": 10})
-        if not isinstance(data, dict):
-            return None
-        for item in data.get("data") or []:
-            if not isinstance(item, dict):
+        target_titles = _title_keys(track_name)
+        for query_title in _title_queries(track_name):
+            query = f'artist:"{_query_term(artist_name)}" track:"{_query_term(query_title)}"'
+            data = self._get_json("/search/track", {"q": query, "limit": 10})
+            if not isinstance(data, dict):
                 continue
-            candidate_artist = match_key(str((item.get("artist") or {}).get("name") or ""))
-            candidate_title = match_key(str(item.get("title") or ""))
-            if candidate_artist in artist_keys and candidate_title == target_title:
-                duration_ms = _seconds_to_ms(item.get("duration"))
-                if duration_ms is not None:
-                    return duration_ms
+            for item in data.get("data") or []:
+                if not isinstance(item, dict):
+                    continue
+                candidate_artist = match_key(str((item.get("artist") or {}).get("name") or ""))
+                candidate_title = match_key(str(item.get("title") or ""))
+                if candidate_artist in artist_keys and candidate_title in target_titles:
+                    duration_ms = _seconds_to_ms(item.get("duration"))
+                    if duration_ms is not None:
+                        return duration_ms
         return None
 
 
@@ -460,30 +515,34 @@ class ITunesDurationClient(_JsonHttpClient):
         self, artist_name: str, track_name: str, *, album_name: str | None = None
     ) -> int | None:
         artist_keys = {match_key(variant) for variant in name_variants(artist_name)}
-        target_title = match_key(track_name)
+        target_titles = _title_keys(track_name)
         album_keys = (
             {match_key(variant) for variant in name_variants(album_name)} if album_name else set()
         )
-        data = self._get_json(
-            "/search", {"term": f"{artist_name} {track_name}", "entity": "song", "limit": 25}
-        )
-        results = data.get("results") if isinstance(data, dict) else None
-        fallback: int | None = None
-        for item in results or []:
-            if not isinstance(item, dict):
-                continue
-            candidate_artist = match_key(str(item.get("artistName") or ""))
-            candidate_title = match_key(str(item.get("trackName") or ""))
-            if candidate_artist not in artist_keys or candidate_title != target_title:
-                continue
-            duration_ms = _positive_int(item.get("trackTimeMillis"))
-            if duration_ms is None:
-                continue
-            if album_keys and match_key(str(item.get("collectionName") or "")) in album_keys:
-                return duration_ms
-            if fallback is None:
-                fallback = duration_ms
-        return fallback
+        for query_title in _title_queries(track_name):
+            data = self._get_json(
+                "/search",
+                {"term": f"{artist_name} {query_title}", "entity": "song", "limit": 25},
+            )
+            results = data.get("results") if isinstance(data, dict) else None
+            fallback: int | None = None
+            for item in results or []:
+                if not isinstance(item, dict):
+                    continue
+                candidate_artist = match_key(str(item.get("artistName") or ""))
+                candidate_title = match_key(str(item.get("trackName") or ""))
+                if candidate_artist not in artist_keys or candidate_title not in target_titles:
+                    continue
+                duration_ms = _positive_int(item.get("trackTimeMillis"))
+                if duration_ms is None:
+                    continue
+                if album_keys and match_key(str(item.get("collectionName") or "")) in album_keys:
+                    return duration_ms
+                if fallback is None:
+                    fallback = duration_ms
+            if fallback is not None:
+                return fallback
+        return None
 
 
 @dataclass(slots=True)
@@ -646,16 +705,20 @@ def enrich_durations(
     limit: int | None = 300,
     musicbrainz_limit: int = 300,
     force: bool = False,
+    retry_unresolved: bool = False,
+    mb_search: bool = True,
     now: datetime | None = None,
     progress: Callable[[int, int, str], None] | None = None,
 ) -> DurationEnrichResult:
     """Resolve exact track durations, resumably.
 
     Order per track: Play metadata already supplied a duration -> MusicBrainz (top
-    ``musicbrainz_limit`` plays only, 1 req/s) -> Deezer (album tracklist, then track
-    search) -> iTunes Search. Tracks checked without a match are marked with
-    ``duration_checked_at`` and skipped next time; transient provider failures stay
-    retryable. ``limit=None`` backfills every unresolved track.
+    ``musicbrainz_limit`` plays, or every track with ``retry_unresolved``; 1 req/s)
+    -> Deezer (album tracklist, then track search) -> iTunes Search. Tracks checked
+    without a match are marked with ``duration_checked_at`` and skipped next time;
+    transient provider failures stay retryable. ``limit=None`` backfills every
+    unresolved track; ``retry_unresolved`` revisits previously checked unresolved
+    tracks and enables MusicBrainz artist/recording search when no MBID is stored.
     """
     now = now or datetime.now(UTC)
     result = DurationEnrichResult()
@@ -684,7 +747,7 @@ def enrich_durations(
             and not force
             and (
                 _positive_int(track.duration_ms) is not None
-                or track.duration_checked_at is not None
+                or (track.duration_checked_at is not None and not retry_unresolved)
             )
         ):
             result.skipped_cached += 1
@@ -703,6 +766,7 @@ def enrich_durations(
 
     result.candidates = len(work)
     total_work = len(work)
+    artist_mbid_cache: dict[str, str | None] = {}
 
     for index, (rank, track, artist_name, track_name, album_name, recording_mbid) in enumerate(
         work, start=1
@@ -713,38 +777,69 @@ def enrich_durations(
         found_source: str | None = None
         had_error = False
 
-        # 1. MusicBrainz: high-quality metadata, but rate-limited to 1 req/s, so only
-        # the most played tracks go through it.
-        if client is not None and rank <= musicbrainz_limit:
+        # 1. MusicBrainz: high-quality metadata, rate-limited to 1 req/s. Normally only
+        # the most played tracks go through it; retry_unresolved covers every unresolved
+        # track and uses artist + recording search for tracks without a recording MBID.
+        if client is not None and (rank <= musicbrainz_limit or retry_unresolved):
             if not track.recording_mbid and recording_mbid:
                 track.recording_mbid = recording_mbid
-            if not track.recording_mbid:
+            if track.recording_mbid:
+                if force or track.mb_fetched_at is None:
+                    try:
+                        length = client.get_recording_length(track.recording_mbid)
+                    except (MusicBrainzError, DurationProviderError):
+                        had_error = True
+                    else:
+                        track.mb_fetched_at = now
+                        length_ms = _positive_int(length)
+                        if length_ms is not None:
+                            found = length_ms
+                            found_source = "musicbrainz"
+                        else:
+                            result.no_length += 1
+            elif retry_unresolved and mb_search:
+                if force or track.mb_fetched_at is None:
+                    cache_key = artist_key(artist_name)
+                    try:
+                        if cache_key in artist_mbid_cache:
+                            artist_mbid = artist_mbid_cache[cache_key]
+                        else:
+                            artist_mbid = client.search_artist(artist_name)
+                            artist_mbid_cache[cache_key] = artist_mbid
+                        length_ms = None
+                        if artist_mbid:
+                            length_ms = _positive_int(
+                                client.search_recording_length(
+                                    artist_mbid, track_name, album_name=album_name
+                                )
+                            )
+                    except (MusicBrainzError, DurationProviderError):
+                        had_error = True
+                    else:
+                        track.mb_fetched_at = now
+                        if length_ms is not None:
+                            found = length_ms
+                            found_source = "musicbrainz"
+                        elif artist_mbid:
+                            result.no_length += 1
+                        else:
+                            result.without_mbid += 1
+            else:
                 if force or track.mb_fetched_at is None:
                     track.mb_fetched_at = now
                 result.without_mbid += 1
-            elif force or track.mb_fetched_at is None:
-                try:
-                    length = client.get_recording_length(track.recording_mbid)
-                except (MusicBrainzError, DurationProviderError):
-                    had_error = True
-                else:
-                    track.mb_fetched_at = now
-                    length_ms = _positive_int(length)
-                    if length_ms is not None:
-                        found = length_ms
-                        found_source = "musicbrainz"
-                    else:
-                        result.no_length += 1
 
         # 2. Deezer: album tracklist first (one lookup covers every track of the album),
-        # then strict track search.
+        # then track search with bracket-stripped title variants.
         if found is None and deezer is not None:
             try:
                 deezer_ms: int | None = None
                 if album_name:
-                    deezer_ms = deezer.album_durations(artist_name, album_name).get(
-                        match_key(track_name)
-                    )
+                    album_map = deezer.album_durations(artist_name, album_name)
+                    for title_key in _title_keys(track_name):
+                        deezer_ms = album_map.get(title_key)
+                        if deezer_ms is not None:
+                            break
                 if deezer_ms is None:
                     deezer_ms = deezer.search_track_duration(artist_name, track_name)
             except DurationProviderError:

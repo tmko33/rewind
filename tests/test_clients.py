@@ -296,6 +296,81 @@ def test_musicbrainz_client_search_genres_and_length() -> None:
     assert len(sleeps) == len(requests)
 
 
+def test_musicbrainz_client_search_aliases_and_recording_length() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/artist":
+            if "KinokoTeikoku" in request.url.params.get("query", ""):
+                return httpx.Response(
+                    200,
+                    json={
+                        "artists": [
+                            {
+                                "id": "artist-kinoko",
+                                "name": "きのこ帝国",
+                                "sort-name": "Kinoko Teikoku",
+                            }
+                        ]
+                    },
+                )
+            return httpx.Response(200, json={"artists": []})
+        if request.url.path == "/recording":
+            query = request.url.params.get("query", "")
+            if "arid:artist-kinoko" in query and "ドライブ" in query:
+                return httpx.Response(
+                    200,
+                    json={
+                        "recordings": [
+                            {
+                                "title": "ドライブ",
+                                "length": 263_306,
+                                "releases": [{"title": "猫とアレルギー"}],
+                            }
+                        ]
+                    },
+                )
+            if "arid:artist-tk" in query:
+                return httpx.Response(
+                    200,
+                    json={
+                        "recordings": [
+                            {
+                                "title": "film A moment",
+                                "length": 100_000,
+                                "releases": [{"title": "Other"}],
+                            },
+                            {
+                                "title": "film A moment",
+                                "length": 478_000,
+                                "releases": [{"title": "flowering"}],
+                            },
+                        ]
+                    },
+                )
+            return httpx.Response(200, json={"recordings": []})
+        return httpx.Response(404)
+
+    client = MusicBrainzClient(
+        "https://mb.test",
+        "RewindTest/1.0",
+        sleep_seconds=0,
+        transport=httpx.MockTransport(handler),
+        sleep=lambda _: None,
+    )
+
+    assert client.search_artist("KinokoTeikoku") == "artist-kinoko"
+    assert (
+        client.search_recording_length("artist-kinoko", "ドライブ", album_name="猫とアレルギー")
+        == 263_306
+    )
+    assert (
+        client.search_recording_length(
+            "artist-tk", "film A moment (album version)", album_name="flowering"
+        )
+        == 478_000
+    )
+    assert client.search_recording_length("artist-none", "Nope") is None
+
+
 def test_musicbrainz_search_artist_matches_name_variants() -> None:
     queries: list[str] = []
 
