@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <style>{{ font_css | safe }}
+{{ css | safe }}</style>
+</head>
+<body class="card card--story card--clock">
+  <div class="card-stripes" aria-hidden="true"></div>
+  <div class="card-slash" aria-hidden="true"></div>
+
+  <header class="card-top">
+    <span class="card-brand"><span class="slash">//</span> REWIND</span>
+    <span class="card-user">{{ stats.user_name }} · {{ stats.timezone }}</span>
+  </header>
+
+  <main class="card-body">
+    <p class="card-eyebrow">LISTENING CLOCK</p>
+    <h1 class="card-year card-year--small card-year--clock">{{ stats.year }}</h1>
+
+    {% if stats.has_data %}
+    {% if stats.busiest_weekday is not none %}
+    <p class="card-clock-summary">
+      You press play most on <mark>{{ weekdays[stats.busiest_weekday] }}</mark> around <mark>{{ stats.busiest_hour | hour }}</mark>
+    </p>
+    {% endif %}
+
+    <div class="card-clock-plot" aria-label="Scrobbles by hour of day">
+      {% for count in hour_totals %}
+      <div class="card-clock-col{% if loop.index0 == stats.busiest_hour and count > 0 %} is-peak{% endif %}">
+        <div class="card-clock-track">
+          <span class="card-clock-bar" style="height: {{ (count / hour_max * 700) | round(0) | int }}px"></span>
+        </div>
+        <span class="card-clock-hour">{% if loop.index0 % 3 == 0 %}{{ "%02d" | format(loop.index0) }}{% endif %}</span>
+      </div>
+      {% endfor %}
+    </div>
+
+    <div class="card-clock-days">
+      {% for total in weekday_totals %}
+      <div class="card-clock-day{% if loop.index0 == stats.busiest_weekday %} is-peak{% endif %}">
+        <span class="card-clock-day-name">{{ weekdays[loop.index0] }}</span>
+        <div class="card-clock-day-track"><span style="width: {{ (total / weekday_max * 100) | round(1) }}%"></span></div>
+        <span class="card-clock-day-count">{{ total | number }}</span>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="card-empty">No listening clock yet for {{ stats.year }}.</p>
+    {% endif %}
+
+    <p class="card-foot">
+      <span class="slash">//</span> {{ stats.total_scrobbles | number }} scrobbles · {{ stats.session_count | number }} sessions · local time
+    </p>
+  </main>
+</body>
+</html>

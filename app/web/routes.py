@@ -11,8 +11,8 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import get_db
 from app.models import MediaBlob
-from app.services.cards import CARD_SPECS, render_card_html
-from app.services.images import attach_images
+from app.services.cards import CARD_META, CARD_SPECS, render_card_html
+from app.services.images import attach_images, image_data_uris
 from app.services.stats import YearStats, get_cached_stats, stats_to_dict
 from app.web.filters import MONTHS, WEEKDAYS, register_filters
 
@@ -66,6 +66,16 @@ def _base_context(request: Request, stats: YearStats, user_name: str) -> dict[st
         "weekday_totals": weekday_totals,
         "weekday_peak": max(weekday_totals, default=0) or 1,
         "chart_data": _chart_payload(stats, hour_totals),
+        "share_cards": [
+            {
+                "name": name,
+                "label": CARD_META[name][0],
+                "note": CARD_META[name][1],
+                "width": spec.width,
+                "height": spec.height,
+            }
+            for name, spec in CARD_SPECS.items()
+        ],
         "og_title": f"Rewind {stats.year} · {user_name}",
         "og_description": description,
     }
@@ -101,7 +111,8 @@ def card_preview(
     user_name = (user or settings.rewind_user).strip()
     stats = get_cached_stats(db, user_name, year, settings)
     attach_images(db, stats, settings)
-    return HTMLResponse(render_card_html(stats, template_name))
+    images = image_data_uris(db, stats, settings)
+    return HTMLResponse(render_card_html(stats, template_name, images=images, interactive=True))
 
 
 @router.get("/api/stats/{year}")

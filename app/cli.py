@@ -22,9 +22,11 @@ from app.services.enrich import (
 from app.services.export import export_listenbrainz
 from app.services.images import (
     ImageFetcher,
+    attach_images,
     backfill_album_metadata_from_zip,
     fetch_album_covers,
     fetch_artist_images,
+    image_data_uris,
     optimize_cached_images,
     sync_media_blobs,
 )
@@ -809,7 +811,12 @@ def cards_command(
         None, "--out", "-o", help="Output directory (default: ./cards)."
     ),
     templates: str | None = typer.Option(
-        None, "--templates", help="Comma-separated list: summary,top_artists,genres,og."
+        None,
+        "--templates",
+        help=(
+            "Comma-separated: summary, summary_square, top_artists, top_tracks, top_albums, "
+            "genres, listening_clock, year_in_numbers, og."
+        ),
     ),
 ) -> None:
     """Render share cards as PNG files with Playwright."""
@@ -817,6 +824,8 @@ def cards_command(
     user_name = _resolve_user(user)
     with session_scope() as session:
         stats = get_dashboard_stats(session, user_name, year, settings)
+        attach_images(session, stats, settings)
+        card_images = image_data_uris(session, stats, settings)
     if not stats.has_data:
         typer.echo(f"No data for {user_name} in {stats.year}; nothing to render.")
         raise typer.Exit(code=1)
@@ -826,7 +835,7 @@ def cards_command(
     )
     output_dir = out or settings.cards_dir
     try:
-        outputs = render_cards(stats, output_dir, templates=selected)
+        outputs = render_cards(stats, output_dir, templates=selected, images=card_images)
     except Exception as exc:  # noqa: BLE001 - CLI boundary
         _fail(exc)
         return

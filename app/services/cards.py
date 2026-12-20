@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -41,9 +42,27 @@ class CardSpec:
 
 CARD_SPECS: dict[str, CardSpec] = {
     "summary": CardSpec("summary", "cards/summary.html", 1080, 1920),
+    "summary_square": CardSpec("summary_square", "cards/summary_square.html", 1080, 1080),
     "top_artists": CardSpec("top_artists", "cards/top_artists.html", 1080, 1920),
+    "top_tracks": CardSpec("top_tracks", "cards/top_tracks.html", 1080, 1920),
+    "top_albums": CardSpec("top_albums", "cards/top_albums.html", 1080, 1920),
     "genres": CardSpec("genres", "cards/genres.html", 1080, 1920),
+    "listening_clock": CardSpec("listening_clock", "cards/listening_clock.html", 1080, 1920),
+    "year_in_numbers": CardSpec("year_in_numbers", "cards/year_in_numbers.html", 1080, 1920),
     "og": CardSpec("og", "cards/og.html", 1200, 630),
+}
+
+# Display labels for the dashboard Share panel: name -> (label, format note).
+CARD_META: dict[str, tuple[str, str]] = {
+    "summary": ("Year summary", "Story"),
+    "summary_square": ("Square recap", "Feed post"),
+    "top_artists": ("Top artists", "Story"),
+    "top_tracks": ("Top tracks", "Story"),
+    "top_albums": ("Top albums", "Story"),
+    "genres": ("Genre DNA", "Story"),
+    "listening_clock": ("Listening clock", "Story"),
+    "year_in_numbers": ("Year in numbers", "Story"),
+    "og": ("Link preview", "Open Graph"),
 }
 
 
@@ -84,12 +103,20 @@ def get_hero_data_uri() -> str:
     return f"data:image/jpeg;base64,{encoded}"
 
 
-def render_card_html(stats: YearStats, template_name: str) -> str:
+def render_card_html(
+    stats: YearStats,
+    template_name: str,
+    *,
+    images: Mapping[str, str] | None = None,
+    interactive: bool = False,
+) -> str:
     if template_name not in CARD_SPECS:
         raise KeyError(f"Unknown card template: {template_name}")
     spec = CARD_SPECS[template_name]
     template = get_card_env().get_template(spec.template)
-    return template.render(
+    weekday_totals = [sum(row) for row in stats.weekday_hour]
+    hour_totals = [sum(stats.weekday_hour[day][hour] for day in range(7)) for hour in range(24)]
+    html = template.render(
         stats=stats,
         css=get_cards_css(),
         font_css=get_card_font_css(),
@@ -97,8 +124,20 @@ def render_card_html(stats: YearStats, template_name: str) -> str:
         months=MONTHS,
         weekdays=WEEKDAYS,
         monthly_max=max(stats.monthly_counts) or 1,
+        weekday_totals=weekday_totals,
+        hour_totals=hour_totals,
+        hour_max=max(hour_totals) or 1,
+        weekday_max=max(weekday_totals) or 1,
+        images=images or {},
         spec=spec,
     )
+    if interactive:
+        scripts = (
+            '<script src="/static/js/html-to-image.js"></script>'
+            '<script src="/static/js/card-export.js"></script>'
+        )
+        html = html.replace("</body>", f"{scripts}\n</body>")
+    return html
 
 
 def render_cards(
@@ -106,6 +145,7 @@ def render_cards(
     out_dir: Path,
     *,
     templates: list[str] | None = None,
+    images: Mapping[str, str] | None = None,
 ) -> list[Path]:
     """Render share cards to PNG with Playwright (headless Chromium)."""
     try:
@@ -142,7 +182,7 @@ def render_cards(
             for name in names:
                 spec = CARD_SPECS[name]
                 page.set_viewport_size({"width": spec.width, "height": spec.height})
-                page.set_content(render_card_html(stats, name), wait_until="load")
+                page.set_content(render_card_html(stats, name, images=images), wait_until="load")
                 try:
                     page.evaluate("document.fonts.ready")
                 except Exception:  # pragma: no cover - defensive

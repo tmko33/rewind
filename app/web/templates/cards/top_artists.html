@@ -25,8 +25,14 @@
       <li class="card-rank">
         <span class="card-rank-num">{{ "%02d" | format(loop.index) }}</span>
         <div class="card-rank-main">
+          {% set avatar = images.get(artist.image_url) if artist.image_url else none %}
           <div class="card-rank-line">
-            <strong>{{ artist.name }}</strong>
+            <div class="card-rank-id">
+              {% if avatar %}
+              <img class="card-rank-avatar" src="{{ avatar }}" alt="">
+              {% endif %}
+              <strong>{{ artist.name }}</strong>
+            </div>
             <span>{{ artist.plays }} plays</span>
           </div>
           <div class="card-rank-bar"><span style="width: {{ (artist.plays / top_plays * 100) | round(1) }}%"></span></div>

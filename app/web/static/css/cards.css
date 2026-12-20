@@ -619,3 +619,650 @@ body.card {
   overflow-wrap: anywhere;
   text-transform: uppercase;
 }
+
+/* ---------- Top artists avatars ---------- */
+
+.card-rank-line {
+  align-items: center;
+}
+
+.card-rank-id {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-width: 0;
+}
+
+.card-rank-id strong {
+  min-width: 0;
+}
+
+.card-rank-avatar {
+  display: block;
+  flex: 0 0 84px;
+  width: 84px;
+  height: 84px;
+  object-fit: cover;
+  border: 3px solid #24e3ff;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%);
+}
+
+/* ---------- Top tracks card ---------- */
+
+.card-year--tracks {
+  font-size: 200px;
+}
+
+.card-media-list {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  margin: 46px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card-media-item {
+  display: grid;
+  grid-template-columns: 64px 196px minmax(0, 1fr) 100px;
+  gap: 22px;
+  align-items: center;
+  padding: 18px 22px 18px 16px;
+  background: #071c63;
+  border: 1px solid rgba(101, 228, 255, 0.28);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 20px), calc(100% - 20px) 100%, 0 100%);
+}
+
+.card-media-item:first-child {
+  background: #f7fbff;
+  border-color: #f7fbff;
+}
+
+.card-media-rank {
+  color: #24e3ff;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-size: 56px;
+  font-style: italic;
+  font-weight: 800;
+  line-height: 0.8;
+  text-align: center;
+}
+
+.card-media-item:first-child .card-media-rank {
+  color: #173fd6;
+}
+
+.card-media-art {
+  display: block;
+  width: 196px;
+  height: 196px;
+  object-fit: cover;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%);
+}
+
+.card-media-art--fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(140deg, #051346, #173fd6);
+  color: #24e3ff;
+  font-size: 54px;
+}
+
+.card-media-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.card-media-copy strong {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #f7fbff;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-size: 50px;
+  font-style: italic;
+  font-weight: 800;
+  line-height: 0.92;
+  overflow-wrap: anywhere;
+  text-transform: uppercase;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.card-media-copy > span {
+  overflow: hidden;
+  color: #b9dcff;
+  font-size: 23px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card-media-item:first-child .card-media-copy strong {
+  color: #030d2e;
+}
+
+.card-media-item:first-child .card-media-copy > span {
+  color: #31477f;
+}
+
+.card-media-bar {
+  height: 11px;
+  margin-top: 4px;
+  overflow: hidden;
+  background: #020b2b;
+  transform: skewX(-16deg);
+}
+
+.card-media-bar span {
+  display: block;
+  height: 100%;
+  min-width: 6px;
+  background: #24e3ff;
+}
+
+.card-media-item:first-child .card-media-bar span {
+  background: #ff3ea5;
+}
+
+.card-media-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+}
+
+.card-media-meta strong {
+  color: #24e3ff;
+  font-size: 62px;
+  font-style: italic;
+  font-weight: 800;
+  line-height: 0.82;
+}
+
+.card-media-meta span {
+  color: #a5f3ff;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.card-media-item:first-child .card-media-meta strong {
+  color: #173fd6;
+}
+
+.card-media-item:first-child .card-media-meta span {
+  color: #31477f;
+}
+
+/* ---------- Top albums card ---------- */
+
+.card-year--albums {
+  font-size: 184px;
+}
+
+.card-album-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 26px 22px;
+  margin: 36px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card-album {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.card-album-cover-wrap {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 1 / 1;
+  background: #071c63;
+  border: 1px solid rgba(101, 228, 255, 0.32);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 20px), calc(100% - 20px) 100%, 0 100%);
+}
+
+.card-album-cover {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.card-album-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(140deg, #051346, #173fd6);
+  color: #24e3ff;
+  font-size: 72px;
+}
+
+.card-album-rank {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 5px 11px 4px;
+  background: #030d2e;
+  color: #24e3ff;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-size: 30px;
+  font-style: italic;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.card-album:first-child .card-album-rank {
+  background: #ff3ea5;
+  color: #030d2e;
+}
+
+.card-album strong {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #f7fbff;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-size: 34px;
+  font-style: italic;
+  font-weight: 800;
+  line-height: 0.95;
+  overflow-wrap: anywhere;
+  text-transform: uppercase;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.card-album-artist {
+  overflow: hidden;
+  color: #b9dcff;
+  font-size: 21px;
+  font-weight: 500;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card-album-plays {
+  color: #24e3ff;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-size: 25px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.card-hero-strip--albums {
+  height: 430px;
+  margin-top: 36px;
+}
+
+/* ---------- Listening clock card ---------- */
+
+.card-year--clock {
+  font-size: 206px;
+}
+
+.card-clock-summary {
+  margin: 26px 0 0;
+  padding: 24px 28px;
+  background: #f7fbff;
+  color: #030d2e;
+  border-left: 10px solid #24e3ff;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 20px), calc(100% - 20px) 100%, 0 100%);
+  font-size: 29px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.card-clock-summary mark {
+  background: none;
+  color: #173fd6;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-size: 40px;
+  font-style: italic;
+  font-weight: 800;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.card-clock-plot {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  gap: 8px;
+  align-items: end;
+  height: 840px;
+  margin-top: 32px;
+  padding: 24px 22px 14px;
+  background: #051346;
+  border: 1px solid rgba(101, 228, 255, 0.26);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 20px), calc(100% - 20px) 100%, 0 100%);
+}
+
+.card-clock-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  height: 100%;
+}
+
+.card-clock-track {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  width: 100%;
+}
+
+.card-clock-bar {
+  display: block;
+  width: 100%;
+  min-height: 5px;
+  background: #24e3ff;
+  opacity: 0.72;
+}
+
+.card-clock-col.is-peak .card-clock-bar {
+  background: #ff3ea5;
+  opacity: 1;
+}
+
+.card-clock-hour {
+  color: #8fb6e8;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.card-clock-days {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  margin-top: 32px;
+}
+
+.card-clock-day {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr) 78px;
+  gap: 14px;
+  align-items: center;
+}
+
+.card-clock-day-name {
+  color: #b9dcff;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-size: 27px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.card-clock-day-track {
+  height: 24px;
+  overflow: hidden;
+  background: #020b2b;
+  transform: skewX(-18deg);
+}
+
+.card-clock-day-track span {
+  display: block;
+  height: 100%;
+  min-width: 6px;
+  background: #24e3ff;
+}
+
+.card-clock-day.is-peak .card-clock-day-track span {
+  background: #ff3ea5;
+}
+
+.card-clock-day-count {
+  color: #f7fbff;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-size: 27px;
+  font-weight: 700;
+  line-height: 1;
+  text-align: right;
+}
+
+/* ---------- Year in numbers card ---------- */
+
+.card-year--numbers {
+  font-size: 204px;
+}
+
+.card-numbers-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  margin-top: 44px;
+}
+
+.card-number {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 264px;
+  padding: 26px 28px 24px;
+  background: #071c63;
+  border: 1px solid rgba(101, 228, 255, 0.28);
+  border-left: 9px solid #24e3ff;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%);
+}
+
+.card-number--cyan {
+  background: #24e3ff;
+  border-color: #24e3ff;
+  border-left-color: #030d2e;
+}
+
+.card-number-label {
+  color: #24e3ff;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-size: 23px;
+  font-style: italic;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.card-number--cyan .card-number-label {
+  color: #06336b;
+}
+
+.card-number strong {
+  color: #f7fbff;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-size: 78px;
+  font-style: italic;
+  font-weight: 800;
+  line-height: 0.88;
+  overflow-wrap: anywhere;
+  text-transform: uppercase;
+}
+
+.card-number--cyan strong {
+  color: #030d2e;
+}
+
+.card-number > span:last-child {
+  margin-top: auto;
+  color: #b9dcff;
+  font-size: 21px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.card-number--cyan > span:last-child {
+  color: #06336b;
+}
+
+.card-number--wide {
+  grid-column: 1 / -1;
+  min-height: 200px;
+  padding-top: 20px;
+  padding-bottom: 20px;
+}
+
+.card-number--wide strong {
+  font-size: 58px;
+  line-height: 0.92;
+}
+
+/* ---------- Summary square card ---------- */
+
+.card--square {
+  display: flex;
+  flex-direction: column;
+  width: 1080px;
+  height: 1080px;
+  padding: 46px 56px 38px;
+}
+
+.card--square .card-body {
+  padding-top: 24px;
+}
+
+.card-year--square {
+  font-size: 168px;
+}
+
+.card-stats-row--square {
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.card-stats-row--square .card-stat {
+  min-height: 104px;
+  padding: 15px 18px 13px;
+  border-top-width: 5px;
+}
+
+.card-stats-row--square .card-stat strong {
+  font-size: 46px;
+}
+
+.card-stats-row--square .card-stat span {
+  font-size: 18px;
+}
+
+.card-square-grid {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 14px;
+  margin-top: 16px;
+  align-items: stretch;
+}
+
+.card-square-artist {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-width: 0;
+  padding: 16px 20px;
+  background: #f7fbff;
+  color: #030d2e;
+  border-left: 9px solid #24e3ff;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 20px), calc(100% - 20px) 100%, 0 100%);
+}
+
+.card-square-photo {
+  display: block;
+  flex: 0 0 146px;
+  width: 146px;
+  height: 146px;
+  object-fit: cover;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%);
+}
+
+.card-square-photo--fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #071c63;
+  color: #24e3ff;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-size: 86px;
+  font-style: italic;
+  font-weight: 800;
+}
+
+.card-square-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.card-square-copy .card-label {
+  color: #173fd6;
+}
+
+.card-square-copy strong {
+  color: #030d2e;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-size: 46px;
+  font-style: italic;
+  font-weight: 800;
+  line-height: 0.9;
+  overflow-wrap: anywhere;
+  text-transform: uppercase;
+}
+
+.card-square-meta {
+  color: #31477f;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.card-square-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.card-square-side .card-mini {
+  flex: 1;
+  gap: 4px;
+  min-height: 0;
+  padding: 14px 18px 13px;
+}
+
+.card-square-side .card-mini strong {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 30px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.card-square-side .card-mini span:last-child {
+  font-size: 17px;
+}
+
+.card-hero-strip--square {
+  height: 220px;
+  margin-top: 16px;
+}
+
+.card-foot--square {
+  padding-top: 14px;
+  font-size: 20px;
+}

@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <style>{{ font_css | safe }}
+{{ css | safe }}</style>
+</head>
+<body class="card card--story card--numbers">
+  <div class="card-stripes" aria-hidden="true"></div>
+  <div class="card-slash" aria-hidden="true"></div>
+
+  <header class="card-top">
+    <span class="card-brand"><span class="slash">//</span> REWIND</span>
+    <span class="card-user">{{ stats.user_name }} · {{ stats.timezone }}</span>
+  </header>
+
+  <main class="card-body">
+    <p class="card-eyebrow">THE YEAR IN NUMBERS</p>
+    <h1 class="card-year card-year--small card-year--numbers">{{ stats.year }}</h1>
+
+    {% if stats.has_data %}
+    {% set exact_pct = (stats.duration_coverage * 100) | round(0) | int %}
+    <div class="card-numbers-grid">
+      <div class="card-number card-number--cyan">
+        <span class="card-number-label">Scrobbles</span>
+        <strong>{{ stats.total_scrobbles | number }}</strong>
+        <span>{{ stats.active_days }} active days</span>
+      </div>
+      <div class="card-number">
+        <span class="card-number-label">Listening time</span>
+        <strong>{{ stats.listening_time_ms | duration_compact }}</strong>
+        <span>{{ exact_pct }}% exact lengths</span>
+      </div>
+      <div class="card-number">
+        <span class="card-number-label">Artists</span>
+        <strong>{{ stats.unique_artists | number }}</strong>
+        <span>{{ stats.unique_albums }} albums</span>
+      </div>
+      <div class="card-number card-number--cyan">
+        <span class="card-number-label">Tracks</span>
+        <strong>{{ stats.unique_tracks | number }}</strong>
+        <span>{{ stats.new_artists_count }} new artists</span>
+      </div>
+      <div class="card-number">
+        <span class="card-number-label">Longest streak</span>
+        <strong>{{ stats.longest_streak }} days</strong>
+        <span>{% if stats.longest_streak_start %}{{ stats.longest_streak_start | date_label }} → {{ stats.longest_streak_end | date_label }}{% else %}no streak yet{% endif %}</span>
+      </div>
+      <div class="card-number">
+        <span class="card-number-label">Longest session</span>
+        <strong>{{ stats.longest_session_minutes }} min</strong>
+        <span>{% if stats.longest_session_start %}{{ stats.longest_session_start | datetime_label }}{% else %}no session yet{% endif %}</span>
+      </div>
+      <div class="card-number card-number--wide">
+        <span class="card-number-label">Top artist</span>
+        <strong>{{ stats.top_artist.name if stats.top_artist else "—" }}</strong>
+        <span>{% if stats.top_artist %}{{ stats.top_artist.plays }} plays{% if stats.top_artist.genre %} · {{ stats.top_artist.genre | title }}{% endif %}{% endif %}</span>
+      </div>
+      <div class="card-number card-number--wide card-number--cyan">
+        <span class="card-number-label">Top track</span>
+        <strong>{{ stats.top_track.track if stats.top_track else "—" }}</strong>
+        <span>{% if stats.top_track %}{{ stats.top_track.artist }} · {{ stats.top_track.plays }} plays{% endif %}</span>
+      </div>
+    </div>
+    {% else %}
+    <p class="card-empty">No numbers for {{ stats.year }} yet.</p>
+    {% endif %}
+
+    <p class="card-foot">
+      <span class="slash">//</span> {{ stats.unique_tracks }} tracks · {{ stats.genre_coverage | round(2) }} genre coverage · {{ stats.session_count | number }} sessions
+    </p>
+  </main>
+</body>
+</html>

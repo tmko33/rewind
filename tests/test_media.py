@@ -1,17 +1,19 @@
 from __future__ import annotations
 
+import base64
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.config import get_settings
+from app.config import Settings, get_settings
 from app.db import get_db
 from app.main import app
 from app.models import AlbumCover, Artist, MediaBlob
-from app.services.images import sync_media_blobs
+from app.services.images import image_data_uris, sync_media_blobs
 
 
 def test_sync_media_blobs_uploads_only_new_or_changed_files(session, tmp_path: Path) -> None:
@@ -82,6 +84,47 @@ def media_client(session_factory, tmp_path: Path) -> Iterator[TestClient]:
         yield test_client
     app.dependency_overrides.clear()
     settings.images_dir = original_images_dir
+
+
+def test_image_data_uris_embeds_local_files_and_db_blobs(session, tmp_path: Path) -> None:
+    images_dir = tmp_path / "images"
+    (images_dir / "artists").mkdir(parents=True)
+    (images_dir / "artists" / "local.jpg").write_bytes(b"local-jpg")
+    session.add(
+        MediaBlob(
+            path="albums/remote.png",
+            content_type="image/png",
+            size_bytes=6,
+            data=b"remote",
+        )
+    )
+    session.commit()
+    settings = Settings(
+        database_url="sqlite+pysqlite:///:memory:",
+        rewind_user="test",
+        rewind_timezone="UTC",
+        images_dir=images_dir,
+    )
+    stats = SimpleNamespace(
+        top_artist=SimpleNamespace(image_url="/media/artists/local.jpg"),
+        top_album=SimpleNamespace(image_url="/media/albums/remote.png"),
+        top_track=None,
+        top_artists=[SimpleNamespace(image_url="/media/artists/missing.jpg")],
+        top_albums=[],
+        top_tracks=[],
+        new_artists_top=[],
+        artist_of_month=[None, SimpleNamespace(image_url="/media/artists/local.jpg")],
+    )
+
+    embedded = image_data_uris(session, stats, settings)
+
+    assert set(embedded) == {"/media/artists/local.jpg", "/media/albums/remote.png"}
+    assert embedded["/media/artists/local.jpg"] == (
+        "data:image/jpeg;base64," + base64.b64encode(b"local-jpg").decode("ascii")
+    )
+    assert embedded["/media/albums/remote.png"] == (
+        "data:image/png;base64," + base64.b64encode(b"remote").decode("ascii")
+    )
 
 
 def test_media_serves_local_file_then_database_blob(

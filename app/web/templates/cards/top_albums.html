@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <style>{{ font_css | safe }}
+{{ css | safe }}</style>
+</head>
+<body class="card card--story card--albums">
+  <div class="card-stripes" aria-hidden="true"></div>
+  <div class="card-slash" aria-hidden="true"></div>
+
+  <header class="card-top">
+    <span class="card-brand"><span class="slash">//</span> REWIND</span>
+    <span class="card-user">{{ stats.user_name }} · {{ stats.timezone }}</span>
+  </header>
+
+  <main class="card-body">
+    <p class="card-eyebrow">TOP ALBUMS</p>
+    <h1 class="card-year card-year--small card-year--albums">{{ stats.year }}</h1>
+
+    {% if stats.has_data and stats.top_albums %}
+    <ol class="card-album-grid">
+      {% for album in stats.top_albums[:6] %}
+      {% set cover = images.get(album.image_url) if album.image_url else none %}
+      <li class="card-album">
+        <div class="card-album-cover-wrap">
+          {% if cover %}
+          <img class="card-album-cover" src="{{ cover }}" alt="">
+          {% else %}
+          <span class="card-album-fallback" aria-hidden="true">♪</span>
+          {% endif %}
+          <span class="card-album-rank">{{ "%02d" | format(loop.index) }}</span>
+        </div>
+        <strong>{{ album.album }}</strong>
+        <span class="card-album-artist">{{ album.artist }}</span>
+        <span class="card-album-plays">{{ album.plays }} plays</span>
+      </li>
+      {% endfor %}
+    </ol>
+
+    <div class="card-hero-strip card-hero-strip--albums" style="background-image:url('{{ hero_uri }}')" aria-hidden="true"></div>
+    {% else %}
+    <p class="card-empty">No albums recorded in {{ stats.year }}.</p>
+    {% endif %}
+
+    <p class="card-foot">
+      <span class="slash">//</span> {{ stats.unique_albums }} albums · {{ stats.top_album.album if stats.top_album else "—" }}
+    </p>
+  </main>
+</body>
+</html>

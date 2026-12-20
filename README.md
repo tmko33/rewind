@@ -34,7 +34,8 @@ Rewind reads recent listens without a token for public ListenBrainz profiles. On
 - **Artist photos and album covers**: fetched once by `rewind images` and cached locally in `data/images/` (served from `/media`). Top artists get Deezer photos; album covers come from the Cover Art Archive (using ListenBrainz `caa_id` metadata), falling back to Deezer and iTunes. Artwork is also mirrored into the `media_blobs` table in Postgres, so ephemeral hosts like Render keep serving images after deploys and restarts. Missing artwork gracefully falls back to angular initial/note tiles.
 - MusicBrainz enrichment: genres for the top 150 artists overall **plus the top 20 of each year**, with name-variant matching (e.g. `東京酒吐座(Tokyo Shoegazer)` → `Tokyo Shoegazer`). When MusicBrainz has no genres/tags for an artist, an iTunes album-genre fallback fills the tag.
 - **Exact durations at scale:** ListenBrainz listen metadata first, then MusicBrainz for the top 300 tracks (1 req/s), then Deezer (album tracklist first, strict track search as fallback) and iTunes Search with strict artist/title matching (bracketed title variants such as “album version” are matched too). `rewind enrich --all-durations` backfills every unresolved track in resumable batches; `--retry-unresolved` revisits previously checked tracks, resolves every stored recording MBID through MusicBrainz and searches MusicBrainz by artist + release for tracks without one (`--no-mb-search` skips the search). Anything still unresolved is estimated from the artist's median exact duration (or 3:30 if the artist has none) and clearly labelled; the dashboard shows **“exact for X% of scrobbles”**.
-- Share cards rendered to PNG with Playwright using the installed **Microsoft Edge** (`channel="msedge"`): 1080×1920 story cards and a 1200×630 Open Graph card, with the same P3R-inspired visual language. No Chromium download needed.
+- **Nine share cards** with the same P3R-inspired visual language: story cards (1080×1920) for `summary`, `top_artists`, `top_tracks`, `top_albums`, `genres`, `listening_clock` and `year_in_numbers`; a square feed card (`summary_square`, 1080×1080); and an Open Graph card (`og`, 1200×630). Artist photos and album covers are embedded as data URIs (local cache or Postgres `media_blobs`), fonts too, so cards are self-contained.
+- **Share panel in the dashboard:** open any card in a new tab or download its PNG rendered **in your browser** with the vendored `html-to-image` library (no headless browser on the server). CLI `rewind cards` still renders PNGs with Playwright driving installed **Microsoft Edge** (`channel="msedge"`); no Chromium download needed.
 - HTMX year switching with partial swaps; Chart.js charts; JSON stats endpoint.
 - **Optional HTTP Basic Auth** (`BASIC_AUTH_USERNAME` / `BASIC_AUTH_PASSWORD`) protecting the dashboard, JSON API and share card previews while keeping health checks, static files and `/media` public. Disabled when either variable is empty.
 - **Render-ready**: Dockerfile honors `$PORT`, applies migrations on boot, `render.yaml` Blueprint, `/healthz` health check, and Postgres-backed media for ephemeral filesystems. Pair it with hosted Postgres (Neon).
@@ -43,7 +44,7 @@ Rewind reads recent listens without a token for public ListenBrainz profiles. On
 
 ## Stack
 
-FastAPI · Jinja2 + HTMX · Chart.js · SQLAlchemy 2 · PostgreSQL · Alembic · Playwright · Pillow · Typer · httpx · pytest · ruff
+FastAPI · Jinja2 + HTMX · Chart.js · SQLAlchemy 2 · PostgreSQL · Alembic · Playwright · Pillow · html-to-image · Typer · httpx · pytest · ruff
 
 ## Architecture
 
@@ -120,7 +121,7 @@ docker compose exec app rewind seed-demo --reset
    pip install -e ".[cards]"
    rewind cards --year 2026
    ```
-   Cards are written to `cards/rewind-<year>-<template>.png`. Playwright launches your installed **Microsoft Edge** (`CARDS_BROWSER_CHANNEL=msedge` by default); it does **not** download Chrome/Chromium. Set `CARDS_BROWSER_CHANNEL=` (empty) only if you already have a Playwright-managed browser you want to use instead.
+   Cards are written to `cards/rewind-<year>-<template>.png`. Playwright launches your installed **Microsoft Edge** (`CARDS_BROWSER_CHANNEL=msedge` by default); it does **not** download Chrome/Chromium. Set `CARDS_BROWSER_CHANNEL=` (empty) only if you already have a Playwright-managed browser you want to use instead. Run all nine templates, or pick a subset with `--templates summary,summary_square,top_tracks,listening_clock`.
 
 `rewind export` reuses a completed, unexpired archive when one exists; use `--fresh` to request a new export or `--export-id N` to resume a specific job. The archive is streamed to `data/exports/`.
 
@@ -152,7 +153,7 @@ Timestamps can be Unix seconds or milliseconds, ISO-8601, or formats such as `15
 | `rewind refresh` | Automation pipeline for cron/CI: optional full export (`--full-export`), incremental sync, genres + duration batch enrichment (`--retry-empty` by default) and images + `media_blobs` sync. `--all-durations`, `--durations-limit`, `--max-pages`, `--skip-sync`, `--skip-enrich`, `--skip-images`, `--no-retry-empty`. |
 | `rewind stats` | Print a year summary; `--json` prints the full stats payload. |
 | `rewind seed-demo` | Deterministic synthetic history (2 years by default, `--years`, `--reset`). |
-| `rewind cards` | Render PNG share cards with Playwright (`--year`, `--out`, `--templates`). |
+| `rewind cards` | Render PNG share cards with Playwright (`--year`, `--out`, `--templates`). Templates: `summary`, `summary_square`, `top_artists`, `top_tracks`, `top_albums`, `genres`, `listening_clock`, `year_in_numbers`, `og`; photos/covers are embedded from the local cache or `media_blobs`. |
 | `rewind serve` | Start the web dashboard with uvicorn (`--host`, `--port`, `--reload`). |
 
 Every command accepts `--user` where it makes sense; otherwise `REWIND_USER` is used.
@@ -201,7 +202,7 @@ Optional card extras are installed with `pip install -e ".[cards]"`.
 | Route | Description |
 |---|---|
 | `GET /` | Dashboard. With `HX-Request: true`, returns only the dashboard partial (used by the year tabs). `?year=YYYY` and `?user=name` are supported. |
-| `GET /cards/{year}/{summary\|top_artists\|genres\|og}` | HTML preview of a share card (rendered PNGs come from `rewind cards`). |
+| `GET /cards/{year}/{template}` | HTML preview of a share card (`summary`, `summary_square`, `top_artists`, `top_tracks`, `top_albums`, `genres`, `listening_clock`, `year_in_numbers`, `og`) with embedded images/fonts and the browser PNG export bridge. Supports `?user=name`; PNGs for CLI come from `rewind cards`. |
 | `GET /media/{path}` | Cached artist photos and album covers: local `data/images/` first, then `media_blobs` in Postgres. Public and long-cacheable; path traversal rejected. |
 | `GET /api/stats/{year}` | Full year stats as JSON (includes `image_url` fields when cached art exists). |
 | `GET /healthz` | Health check. |
@@ -270,7 +271,7 @@ app/
         ├── img/           # Persona 3 Reload hero key art
         └── fonts/         # self-hosted Barlow / Barlow Condensed (OFL)
 alembic/                   # migrations 0001_initial .. 0005_stats_cache
-tests/                     # 92 pytest tests
+tests/                     # 93 pytest tests
 ```
 
 ## Development
@@ -287,7 +288,7 @@ Tests use a temporary SQLite database for speed; CI additionally exercises the P
 ## Roadmap
 
 - Multi-user accounts and authentication (v1 is single-user by design).
-- More card templates and a live Open Graph PNG endpoint.
+- Public username wrap preview (`/explore`, `/u/{username}`) and live Open Graph PNG endpoint.
 - Materialized daily aggregates for very large histories.
 - Optional Last.fm API adapter if a Pro key is available.
 - Richer MusicBrainz enrichment: release dates, cover art, artist images.
@@ -298,7 +299,7 @@ Tests use a temporary SQLite database for speed; CI additionally exercises the P
 - **Persona 3 Reload** key art and logo (`app/web/static/img/p3r-hero.jpg`) are © ATLUS / SEGA. They are included here for a personal, non-commercial fan project, with credit. If you publish or redistribute this project, replace that image with artwork you have rights to (or keep it only if you are comfortable with the fan-use context).
 - **Barlow** and **Barlow Condensed** fonts are self-hosted under the SIL Open Font License 1.1.
 - Artist photos are fetched from **Deezer**; album covers from the **Cover Art Archive**, **Deezer** and the **iTunes Search API** as fallbacks. Artwork remains the property of its respective owners and is cached locally for personal, non-commercial use.
-- Share cards are rendered with Playwright driving the installed **Microsoft Edge**; no browser download is required.
+- Share cards are rendered with Playwright driving the installed **Microsoft Edge**; no browser download is required. Browser-side PNG export uses [html-to-image](https://github.com/bubkoo/html-to-image) (MIT, vendored at `app/web/static/js/html-to-image.js`, license alongside it).
 - Dashboard data and stats are yours; nothing leaves your machine except the ListenBrainz, MusicBrainz, Deezer, iTunes and Cover Art Archive API calls you run.
 
 ## License

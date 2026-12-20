@@ -251,6 +251,121 @@
     }
   }
 
-  document.addEventListener("DOMContentLoaded", buildCharts);
-  document.addEventListener("htmx:afterSwap", buildCharts);
+  function downloadDataUrl(dataUrl, filename) {
+    var link = document.createElement("a");
+    link.href = dataUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  }
+
+  function initSharePanel() {
+    var panel = document.querySelector("[data-share-panel]");
+    if (!panel || panel.getAttribute("data-share-bound") === "1") {
+      return;
+    }
+    panel.setAttribute("data-share-bound", "1");
+    var status = panel.querySelector("[data-share-status]");
+    var year = panel.getAttribute("data-share-year") || "";
+    var user = panel.getAttribute("data-share-user") || "";
+
+    function setStatus(message, isError) {
+      if (!status) {
+        return;
+      }
+      status.textContent = message || "";
+      status.classList.toggle("is-error", Boolean(isError));
+    }
+
+    panel.addEventListener("click", function (event) {
+      var button = event.target.closest("[data-share-download]");
+      if (!button || button.disabled) {
+        return;
+      }
+      var card = button.getAttribute("data-card");
+      var width = parseInt(button.getAttribute("data-card-width"), 10) || 1080;
+      var height = parseInt(button.getAttribute("data-card-height"), 10) || 1920;
+      var cardEl = button.closest(".share-card");
+      var labelEl = cardEl ? cardEl.querySelector(".share-copy strong") : null;
+      var label = labelEl ? labelEl.textContent : card;
+      var requestId = "card-" + Date.now() + "-" + Math.random().toString(36).slice(2);
+      var iframe = document.createElement("iframe");
+      iframe.setAttribute("aria-hidden", "true");
+      iframe.setAttribute("tabindex", "-1");
+      iframe.style.cssText =
+        "position:fixed;left:-200vw;top:0;border:0;width:" +
+        width +
+        "px;height:" +
+        height +
+        "px;";
+      var finished = false;
+      var timer = null;
+
+      function cleanup() {
+        finished = true;
+        if (timer) {
+          clearTimeout(timer);
+        }
+        window.removeEventListener("message", onMessage);
+        if (iframe.parentNode) {
+          iframe.parentNode.removeChild(iframe);
+        }
+        button.disabled = false;
+      }
+
+      function onMessage(message) {
+        if (
+          finished ||
+          message.source !== iframe.contentWindow ||
+          message.origin !== window.location.origin
+        ) {
+          return;
+        }
+        var data = message.data || {};
+        if (data.type === "rewind:card-ready") {
+          iframe.contentWindow.postMessage(
+            { type: "rewind:export", id: requestId, width: width, height: height },
+            window.location.origin
+          );
+        } else if (data.type === "rewind:export-done" && data.id === requestId) {
+          if (data.dataUrl) {
+            var filename = "rewind-" + year + "-" + card.replace(/_/g, "-") + ".png";
+            downloadDataUrl(data.dataUrl, filename);
+            setStatus("Saved " + filename, false);
+          } else {
+            setStatus("Could not render the card.", true);
+          }
+          cleanup();
+        } else if (data.type === "rewind:export-error" && data.id === requestId) {
+          setStatus("Could not render the card: " + (data.message || "unknown error"), true);
+          cleanup();
+        }
+      }
+
+      button.disabled = true;
+      setStatus("Rendering " + label + " PNG in your browser...", false);
+      window.addEventListener("message", onMessage);
+      timer = setTimeout(function () {
+        if (!finished) {
+          setStatus("The card renderer timed out. Reload the page and try again.", true);
+          cleanup();
+        }
+      }, 45000);
+      var url =
+        "/cards/" + encodeURIComponent(year) + "/" + encodeURIComponent(card) +
+        (user ? "?user=" + encodeURIComponent(user) : "");
+      iframe.src = url;
+      panel.appendChild(iframe);
+    });
+  }
+
+  document.addEventListener("DOMContentLoaded", function () {
+    buildCharts();
+    initSharePanel();
+  });
+  document.addEventListener("htmx:afterSwap", function () {
+    buildCharts();
+    initSharePanel();
+  });
 })();

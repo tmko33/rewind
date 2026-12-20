@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import time
@@ -677,3 +678,48 @@ def attach_images(session: Session, stats: Any, settings: Settings) -> None:
     for item in stats.artist_of_month:
         if item is not None:
             item.image_url = media_url(artist_images.get(artist_key(item.artist)))
+
+
+def image_data_uris(session: Session | None, stats: Any, settings: Settings) -> dict[str, str]:
+    """Embed artwork referenced by ``stats`` as data URIs for self-contained share cards.
+
+    Local ``data/images`` files take precedence; otherwise blobs are read from Postgres so
+    cards render on ephemeral hosts too. Keys are the original ``/media/...`` URLs.
+    """
+    urls: list[str] = []
+
+    def add(url: object) -> None:
+        if isinstance(url, str) and url.startswith("/media/") and url not in urls:
+            urls.append(url)
+
+    for key in ("top_artist", "top_album", "top_track"):
+        item = getattr(stats, key, None)
+        add(getattr(item, "image_url", None) if item is not None else None)
+    for key in ("top_artists", "top_albums", "top_tracks", "new_artists_top"):
+        for item in getattr(stats, key, None) or []:
+            add(getattr(item, "image_url", None))
+    for item in getattr(stats, "artist_of_month", None) or []:
+        if item is not None:
+            add(getattr(item, "image_url", None))
+
+    embedded: dict[str, str] = {}
+    for url in urls:
+        relative = url[len("/media/") :].replace("\\", "/")
+        data: bytes | None = None
+        content_type = "image/jpeg"
+        local_path = settings.images_dir / relative
+        if local_path.is_file():
+            try:
+                data = local_path.read_bytes()
+            except OSError:
+                data = None
+            content_type = _CONTENT_TYPES.get(local_path.suffix.lower(), content_type)
+        elif session is not None:
+            blob = session.get(MediaBlob, relative)
+            if blob is not None:
+                data = bytes(blob.data)
+                content_type = blob.content_type
+        if data:
+            encoded = base64.b64encode(data).decode("ascii")
+            embedded[url] = f"data:{content_type};base64,{encoded}"
+    return embedded

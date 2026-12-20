@@ -353,6 +353,32 @@
     </div>
   </section>
 
+  <section class="panel share-panel" id="share" data-share-panel data-share-year="{{ stats.year }}" data-share-user="{{ user_name if request.query_params.get('user') else '' }}">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">Share</p>
+        <h2>Take the year with you</h2>
+      </div>
+      <span class="section-note">PNG rendered in your browser</span>
+    </div>
+    <div class="share-grid">
+      {% for card in share_cards %}
+      <article class="share-card">
+        <span class="share-index">{{ "%02d" | format(loop.index) }}</span>
+        <div class="share-copy">
+          <strong>{{ card.label }}</strong>
+          <span>{{ card.width }} × {{ card.height }} · {{ card.note }}</span>
+        </div>
+        <div class="share-actions">
+          <a class="share-btn share-btn--ghost" href="/cards/{{ stats.year }}/{{ card.name }}{% if request.query_params.get('user') %}?user={{ user_name | urlencode }}{% endif %}" target="_blank" rel="noopener">Open</a>
+          <button class="share-btn" type="button" data-share-download data-card="{{ card.name }}" data-card-width="{{ card.width }}" data-card-height="{{ card.height }}">Download PNG</button>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+    <p class="share-status" data-share-status aria-live="polite"></p>
+  </section>
+
   <p class="dashboard-foot">
     Listening time is the sum of each track's length: exact for {{ exact_pct }}% of {{ stats.total_scrobbles | number }} scrobbles. The rest use the artist's median exact duration (or a 3:30 fallback when the artist has none). Times shown in {{ stats.timezone }}.
   </p>

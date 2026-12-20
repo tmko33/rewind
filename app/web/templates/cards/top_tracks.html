@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <style>{{ font_css | safe }}
+{{ css | safe }}</style>
+</head>
+<body class="card card--story card--tracks">
+  <div class="card-stripes" aria-hidden="true"></div>
+  <div class="card-slash" aria-hidden="true"></div>
+
+  <header class="card-top">
+    <span class="card-brand"><span class="slash">//</span> REWIND</span>
+    <span class="card-user">{{ stats.user_name }} · {{ stats.timezone }}</span>
+  </header>
+
+  <main class="card-body">
+    <p class="card-eyebrow">ON REPEAT</p>
+    <h1 class="card-year card-year--small card-year--tracks">{{ stats.year }}</h1>
+
+    {% if stats.has_data and stats.top_tracks %}
+    {% set top_plays = stats.top_track.plays or 1 %}
+    <ol class="card-media-list">
+      {% for track in stats.top_tracks[:5] %}
+      {% set cover = images.get(track.image_url) if track.image_url else none %}
+      <li class="card-media-item">
+        <span class="card-media-rank">{{ "%02d" | format(loop.index) }}</span>
+        {% if cover %}
+        <img class="card-media-art" src="{{ cover }}" alt="">
+        {% else %}
+        <span class="card-media-art card-media-art--fallback" aria-hidden="true">♪</span>
+        {% endif %}
+        <div class="card-media-copy">
+          <strong>{{ track.track }}</strong>
+          <span>{{ track.artist }} · {{ track.duration_ms | track_duration }}{% if track.estimated %} est.{% endif %}</span>
+          <div class="card-media-bar"><span style="width: {{ (track.plays / top_plays * 100) | round(1) }}%"></span></div>
+        </div>
+        <div class="card-media-meta">
+          <strong>{{ track.plays }}</strong>
+          <span>plays</span>
+        </div>
+      </li>
+      {% endfor %}
+    </ol>
+    {% else %}
+    <p class="card-empty">No tracks recorded in {{ stats.year }}.</p>
+    {% endif %}
+
+    <p class="card-foot">
+      <span class="slash">//</span> {{ stats.total_scrobbles | number }} scrobbles · {{ stats.unique_tracks }} tracks · {{ stats.top_genre | title if stats.top_genre else "no genre yet" }}
+    </p>
+  </main>
+</body>
+</html>

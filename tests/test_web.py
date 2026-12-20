@@ -53,6 +53,11 @@ def test_dashboard_renders_full_page(client: TestClient) -> None:
     assert "You press play most on" in html
     assert "exact for 100% of scrobbles" in html
     assert "sum of each track's length" in html
+    assert "Take the year with you" in html
+    assert "data-share-panel" in html
+    assert 'data-card="listening_clock"' in html
+    assert 'data-card="top_tracks"' in html
+    assert "Download PNG" in html
     assert "p3r-hero.jpg" in html
     assert 'hx-get="/?year=2025"' in html
     assert "/static/css/app.css" in html
@@ -95,9 +100,27 @@ def test_cards_render_all_templates(client: TestClient) -> None:
     summary = client.get("/cards/2026/summary").text
     assert "MY YEAR IN MUSIC" in summary
     assert "Radiohead" in summary
+    assert "/static/js/html-to-image.js" in summary
+    assert "/static/js/card-export.js" in summary
     og = client.get("/cards/2026/og").text
     assert "TOP ARTIST" in og
     assert "TOP TRACK" in og
+
+    square = client.get("/cards/2026/summary_square").text
+    assert "card--square" in square
+    assert "card-square-artist" in square
+    tracks = client.get("/cards/2026/top_tracks").text
+    assert "ON REPEAT" in tracks
+    assert "card-media-list" in tracks
+    albums = client.get("/cards/2026/top_albums").text
+    assert "TOP ALBUMS" in albums
+    assert "card-album-grid" in albums
+    clock = client.get("/cards/2026/listening_clock").text
+    assert "LISTENING CLOCK" in clock
+    assert "card-clock-plot" in clock
+    numbers = client.get("/cards/2026/year_in_numbers").text
+    assert "THE YEAR IN NUMBERS" in numbers
+    assert "card-numbers-grid" in numbers
 
 
 def test_card_unknown_template_returns_404(client: TestClient) -> None:
@@ -136,6 +159,10 @@ def test_healthz_and_static_assets(client: TestClient) -> None:
     js = client.get("/static/js/app.js")
     assert js.status_code == 200
     assert "buildCharts" in js.text
+    assert "initSharePanel" in js.text
+    exporter = client.get("/static/js/html-to-image.js")
+    assert exporter.status_code == 200
+    assert "htmlToImage" in exporter.text
 
     hero = client.get("/static/img/p3r-hero.jpg")
     assert hero.status_code == 200
