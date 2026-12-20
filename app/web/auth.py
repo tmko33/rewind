@@ -13,7 +13,7 @@ from app.config import get_settings
 # Always public: health checks, static assets, cached artwork, and the future public
 # wrap pages (`/explore`, `/u/{username}`). Personal dashboard/API/cards stay protected
 # whenever BASIC_AUTH_USERNAME and BASIC_AUTH_PASSWORD are both defined.
-PUBLIC_PATHS = {"/healthz", "/health", "/explore"}
+PUBLIC_PATHS = {"/healthz", "/health", "/explore", "/u"}
 PUBLIC_PREFIXES = ("/static/", "/media/", "/u/")
 
 

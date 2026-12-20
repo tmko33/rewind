@@ -35,6 +35,11 @@ class Settings(BaseSettings):
     listenbrainz_export_poll_seconds: float = 30.0
     listenbrainz_export_max_poll_seconds: float = 120.0
 
+    # Public recent-wrap preview (/explore, /u/{username})
+    public_preview_max_pages: int = 10
+    public_preview_ttl_hours: int = 18
+    public_preview_rate_limit: int = 30
+
     musicbrainz_base_url: str = "https://musicbrainz.org/ws/2"
     musicbrainz_sleep_seconds: float = 1.1
     user_agent: str = "Rewind/0.1 (+https://github.com/tmko33/rewind)"

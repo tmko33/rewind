@@ -1314,3 +1314,245 @@ code {
     flex: 1;
   }
 }
+
+
+/* ---------- Public preview ---------- */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.footer-copy a {
+  color: var(--cyan);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.footer-copy a:hover {
+  color: var(--white);
+  text-decoration: underline;
+}
+
+.public-shell {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 18px 0 8px;
+}
+
+.public-shell--preview {
+  padding-top: 10px;
+}
+
+.public-hero {
+  margin-top: 14px;
+  padding: 46px 44px 38px;
+}
+
+.public-hero h1,
+.public-message h1 {
+  margin: 8px 0 12px;
+  color: var(--white);
+  font-family: var(--display);
+  font-size: clamp(3rem, 7vw, 5.8rem);
+  font-style: italic;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  line-height: 0.88;
+  text-transform: uppercase;
+}
+
+.public-hero h1 em {
+  color: var(--cyan);
+  font-style: italic;
+}
+
+.public-hero .lede {
+  max-width: 720px;
+  margin: 0;
+  color: var(--text-soft);
+  font-size: 1.05rem;
+  line-height: 1.55;
+}
+
+.explore-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  max-width: 720px;
+  margin-top: 26px;
+}
+
+.explore-form input {
+  flex: 1 1 260px;
+  min-height: 52px;
+  padding: 12px 16px;
+  background: var(--panel-ink);
+  border: 1px solid var(--line-strong);
+  color: var(--white);
+  font-family: var(--sans);
+  font-size: 1rem;
+  font-weight: 600;
+  outline: none;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%);
+}
+
+.explore-form input::placeholder {
+  color: var(--muted);
+}
+
+.explore-form input:focus-visible {
+  border-color: var(--cyan);
+  box-shadow: inset 0 0 0 1px var(--cyan);
+}
+
+.explore-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  padding: 14px 24px;
+  background: var(--cyan);
+  border: 1px solid var(--cyan);
+  color: var(--ink);
+  cursor: pointer;
+  font-family: var(--display);
+  font-size: 1.45rem;
+  font-style: italic;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  line-height: 1;
+  text-decoration: none;
+  text-transform: uppercase;
+  white-space: nowrap;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%);
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.explore-submit:hover {
+  background: var(--white);
+  border-color: var(--white);
+  transform: translateY(-1px);
+}
+
+.explore-submit:focus-visible {
+  outline: 2px solid var(--white);
+  outline-offset: 2px;
+}
+
+.public-note {
+  max-width: 760px;
+  margin: 18px 0 0;
+  color: var(--muted);
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+.public-inline-error {
+  margin: 14px 0 0;
+  color: var(--pink);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.public-message {
+  padding: 46px 44px 40px;
+}
+
+.public-message .muted {
+  max-width: 680px;
+  margin: 0;
+  font-size: 1.02rem;
+  line-height: 1.55;
+}
+
+.public-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: center;
+  margin-top: 24px;
+}
+
+.public-link {
+  color: var(--cyan);
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-decoration: none;
+  text-transform: uppercase;
+}
+
+.public-link:hover {
+  color: var(--white);
+  text-decoration: underline;
+}
+
+.public-preview-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  align-items: center;
+  margin: 0 0 18px;
+  padding: 14px 18px;
+  background: var(--panel-ink);
+  border: 1px solid var(--line);
+  border-left: 6px solid var(--pink);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%);
+}
+
+.public-badge {
+  padding: 5px 10px 4px;
+  background: var(--pink);
+  color: var(--ink);
+  font-family: var(--display);
+  font-size: 1rem;
+  font-style: italic;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.public-preview-copy {
+  display: flex;
+  flex: 1 1 320px;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.public-preview-copy strong {
+  color: var(--white);
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.public-preview-copy span {
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+@media (max-width: 700px) {
+  .public-hero,
+  .public-message {
+    padding: 26px 20px 22px;
+  }
+
+  .public-shell {
+    padding-top: 8px;
+  }
+
+  .explore-submit {
+    width: 100%;
+  }
+}

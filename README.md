@@ -37,7 +37,8 @@ Rewind reads recent listens without a token for public ListenBrainz profiles. On
 - **Nine share cards** with the same P3R-inspired visual language: story cards (1080×1920) for `summary`, `top_artists`, `top_tracks`, `top_albums`, `genres`, `listening_clock` and `year_in_numbers`; a square feed card (`summary_square`, 1080×1080); and an Open Graph card (`og`, 1200×630). Artist photos and album covers are embedded as data URIs (local cache or Postgres `media_blobs`), fonts too, so cards are self-contained.
 - **Share panel in the dashboard:** open any card in a new tab or download its PNG rendered **in your browser** with the vendored `html-to-image` library (no headless browser on the server). CLI `rewind cards` still renders PNGs with Playwright driving installed **Microsoft Edge** (`channel="msedge"`); no Chromium download needed.
 - HTMX year switching with partial swaps; Chart.js charts; JSON stats endpoint.
-- **Optional HTTP Basic Auth** (`BASIC_AUTH_USERNAME` / `BASIC_AUTH_PASSWORD`) protecting the dashboard, JSON API and share card previews while keeping health checks, static files and `/media` public. Disabled when either variable is empty.
+- **Public recent-wrap preview:** `/explore` lets anyone type a public ListenBrainz username and `/u/{username}` builds a quick "Recent preview" from up to 10,000 newest public listens (at most 10 pages, no token) — clearly labelled as newest listens, not a complete year. Only aggregated stats are cached for 18 hours (`preview_cache`), album covers come from Cover Art Archive URLs (no blobs stored for third parties), and requests are rate-limited per IP. The owner dashboard, API and card previews stay private.
+- **Optional HTTP Basic Auth** (`BASIC_AUTH_USERNAME` / `BASIC_AUTH_PASSWORD`) protecting the dashboard, JSON API and share card previews while keeping health checks, static files, `/media`, `/explore` and `/u/*` public. Disabled when either variable is empty.
 - **Render-ready**: Dockerfile honors `$PORT`, applies migrations on boot, `render.yaml` Blueprint, `/healthz` health check, and Postgres-backed media for ephemeral filesystems. Pair it with hosted Postgres (Neon).
 - **Fast pages:** `rewind refresh` precomputes yearly stats into `stats_cache` so the dashboard, API and cards read cached JSON instead of scanning every scrobble; artwork is resized to compact progressive JPEGs (artists ≤320px, albums ≤480px), served from an in-process blob cache when stored in Postgres, and sent with long-lived browser cache headers. Static fonts/artwork are cached for 7 days, CSS/JS for 1 hour.
 - Postgres + Alembic, CLI, Docker Compose, pytest suite and GitHub Actions.
@@ -177,6 +178,9 @@ Every command accepts `--user` where it makes sense; otherwise `REWIND_USER` is 
 | `TOP_ARTISTS_PER_YEAR_LIMIT` | `20` | Top artists of each year also considered for genres/photos. |
 | `TOP_TRACKS_DURATION_LIMIT` | `300` | Most played tracks resolved through MusicBrainz (1 req/s). |
 | `DURATION_BATCH_LIMIT` | `300` | Unresolved tracks processed per `rewind enrich` run unless `--all-durations` is used. |
+| `PUBLIC_PREVIEW_MAX_PAGES` | `10` | Maximum ListenBrainz pages (1,000 listens each) fetched for a public `/u/{username}` preview. |
+| `PUBLIC_PREVIEW_TTL_HOURS` | `18` | Cache lifetime for preview stats in `preview_cache` (raw listens are not stored). |
+| `PUBLIC_PREVIEW_RATE_LIMIT` | `30` | Preview requests allowed per client IP per minute (in-process limiter). |
 | `CARDS_BROWSER_CHANNEL` | `msedge` | Playwright browser channel for share cards: installed Microsoft Edge. No browser download. |
 | `DEEZER_SLEEP_SECONDS` | `0.25` | Politeness pause between Deezer lookups (`rewind images`, duration enrichment). |
 | `ITUNES_SLEEP_SECONDS` | `2.0` | Politeness pause between iTunes lookups (duration enrichment, genre fallback, covers). |
@@ -204,6 +208,9 @@ Optional card extras are installed with `pip install -e ".[cards]"`.
 | `GET /` | Dashboard. With `HX-Request: true`, returns only the dashboard partial (used by the year tabs). `?year=YYYY` and `?user=name` are supported. |
 | `GET /cards/{year}/{template}` | HTML preview of a share card (`summary`, `summary_square`, `top_artists`, `top_tracks`, `top_albums`, `genres`, `listening_clock`, `year_in_numbers`, `og`) with embedded images/fonts and the browser PNG export bridge. Supports `?user=name`; PNGs for CLI come from `rewind cards`. |
 | `GET /media/{path}` | Cached artist photos and album covers: local `data/images/` first, then `media_blobs` in Postgres. Public and long-cacheable; path traversal rejected. |
+| `GET /explore` | Public landing page with a ListenBrainz username search form. |
+| `GET /u?user=name` | Public redirect to `/u/{username}` (validates the username; `/explore?invalid=1` otherwise). |
+| `GET /u/{username}` | Public "Recent preview" wrap built from up to 10,000 newest public ListenBrainz listens; cached 18 h, rate-limited; friendly 404/503/empty states and clear "not a complete year" label. |
 | `GET /api/stats/{year}` | Full year stats as JSON (includes `image_url` fields when cached art exists). |
 | `GET /healthz` | Health check. |
 
@@ -226,7 +233,7 @@ Notes:
 - The web service never needs `LISTENBRAINZ_TOKEN`; keep it in GitHub Actions secrets for sync/export jobs.
 - `rewind refresh` warms `stats_cache` after every run, so the first page view after a wake-up does not have to scan all scrobbles. If you run CLI updates manually, run `rewind refresh` (or hit the page) to refresh the cache.
 
-**Basic Auth rules:** when both `BASIC_AUTH_USERNAME` and `BASIC_AUTH_PASSWORD` are set, requests to `/`, `/api/*` and `/cards/*` require HTTP Basic credentials. Always-public paths are `/healthz`, `/health`, `/static/*`, `/media/*`, and the future public wrap routes `/explore` and `/u/*`. Missing/wrong credentials get `401` with a `WWW-Authenticate: Basic` challenge. Passwords are compared in constant time; use HTTPS only (Render provides it).
+**Basic Auth rules:** when both `BASIC_AUTH_USERNAME` and `BASIC_AUTH_PASSWORD` are set, requests to `/`, `/api/*` and `/cards/*` require HTTP Basic credentials. Always-public paths are `/healthz`, `/health`, `/static/*`, `/media/*`, and the public preview routes `/explore`, `/u` and `/u/*`. Missing/wrong credentials get `401` with a `WWW-Authenticate: Basic` challenge. Passwords are compared in constant time; use HTTPS only (Render provides it).
 
 ## GitHub Actions
 
@@ -246,7 +253,7 @@ app/
 ├── cli.py                 # Typer CLI
 ├── config.py              # pydantic-settings
 ├── db.py                  # engine, session helpers
-├── models.py              # Scrobble, Artist, TrackMeta, StatsCache, MediaBlob, SyncState
+├── models.py              # Scrobble, Artist, TrackMeta, StatsCache, PreviewCache, MediaBlob, SyncState
 ├── main.py                # FastAPI app factory + static mount
 ├── sources/
 │   ├── listenbrainz.py    # listens client + Export API client + parser
@@ -256,12 +263,13 @@ app/
 │   ├── sync.py            # incremental sync + CSV import
 │   ├── export.py          # export polling, download, ZIP import
 │   ├── enrich.py          # MusicBrainz genres/top durations + Deezer/iTunes duration chain + iTunes genre fallback
-│   ├── images.py          # Deezer/iTunes/Cover Art Archive fetcher + local media cache
+│   ├── images.py          # Deezer/iTunes/Cover Art Archive fetcher + local media cache + card data URIs
+│   ├── public_preview.py  # public /u/{username} recent preview: ListenBrainz fetch, stats, TTL cache
 │   ├── stats.py           # pure year-stats computation + DB loaders
 │   ├── demo.py            # deterministic synthetic data
 │   └── cards.py           # Playwright card renderer (uses installed Microsoft Edge)
 └── web/
-    ├── routes.py          # dashboard, cards preview, API, /media (local cache -> media_blobs)
+    ├── routes.py          # dashboard, cards, API, /media, /explore, /u/{username}
     ├── auth.py            # optional HTTP Basic Auth middleware
     ├── filters.py         # Jinja filters
     ├── templates/         # base, dashboard partial, cards
@@ -270,8 +278,8 @@ app/
         ├── js/app.js      # Chart.js setup (monthly, genres, hour clock)
         ├── img/           # Persona 3 Reload hero key art
         └── fonts/         # self-hosted Barlow / Barlow Condensed (OFL)
-alembic/                   # migrations 0001_initial .. 0005_stats_cache
-tests/                     # 93 pytest tests
+alembic/                   # migrations 0001_initial .. 0006_preview_cache
+tests/                     # 98 pytest tests
 ```
 
 ## Development
@@ -288,7 +296,8 @@ Tests use a temporary SQLite database for speed; CI additionally exercises the P
 ## Roadmap
 
 - Multi-user accounts and authentication (v1 is single-user by design).
-- Public username wrap preview (`/explore`, `/u/{username}`) and live Open Graph PNG endpoint.
+- Token-based full-year wrap for any username: user-supplied ListenBrainz token → Export API job → aggregated stats only (current `/u/{username}` is a recent-listen preview).
+- Live Open Graph PNG endpoint.
 - Materialized daily aggregates for very large histories.
 - Optional Last.fm API adapter if a Pro key is available.
 - Richer MusicBrainz enrichment: release dates, cover art, artist images.

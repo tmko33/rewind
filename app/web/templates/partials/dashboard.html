@@ -168,7 +168,7 @@
       {% if stats.genres %}
       <div class="chart-box"><canvas id="genreChart" aria-label="Top genres"></canvas></div>
       {% else %}
-      <p class="muted chart-empty">No genre data yet. Run <code>rewind enrich</code> to pull genres from MusicBrainz.</p>
+      <p class="muted chart-empty">{% if public_preview %}Genres aren't enriched in public previews.{% else %}No genre data yet. Run <code>rewind enrich</code> to pull genres from MusicBrainz.{% endif %}</p>
       {% endif %}
     </section>
   </div>
@@ -353,6 +353,7 @@
     </div>
   </section>
 
+  {% if share_cards %}
   <section class="panel share-panel" id="share" data-share-panel data-share-year="{{ stats.year }}" data-share-user="{{ user_name if request.query_params.get('user') else '' }}">
     <div class="section-head">
       <div>
@@ -378,6 +379,7 @@
     </div>
     <p class="share-status" data-share-status aria-live="polite"></p>
   </section>
+  {% endif %}
 
   <p class="dashboard-foot">
     Listening time is the sum of each track's length: exact for {{ exact_pct }}% of {{ stats.total_scrobbles | number }} scrobbles. The rest use the artist's median exact duration (or a 3:30 fallback when the artist has none). Times shown in {{ stats.timezone }}.

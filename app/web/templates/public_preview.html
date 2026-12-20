@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+
+{% block content %}
+{% if preview_error %}
+<section class="public-shell">
+  <div class="panel public-message">
+    <p class="eyebrow">Recent preview</p>
+    <h1>Couldn't build that preview</h1>
+    <p class="muted">{{ preview_error }}</p>
+    <div class="public-actions">
+      <a class="explore-submit" href="/explore">Try another username</a>
+      {% if username %}<a class="public-link" href="/u/{{ username | urlencode }}">Retry this username</a>{% endif %}
+    </div>
+  </div>
+</section>
+{% else %}
+<section class="public-shell public-shell--preview">
+  <aside class="public-preview-banner">
+    <span class="public-badge">Recent preview</span>
+    <div class="public-preview-copy">
+      <strong>{{ preview.username }} · latest {{ preview.listens_fetched | number }} public listens fetched in {{ preview.pages }} page(s)</strong>
+      <span>
+        Newest listens only (not a complete year) · showing {{ stats.year }} ·
+        {% if stats.first_scrobble and stats.last_scrobble %}
+        {{ stats.first_scrobble.played_at | datetime_label }} → {{ stats.last_scrobble.played_at | datetime_label }} ·
+        {% endif %}
+        UTC{% if preview.from_cache %} · cached preview{% endif %}
+      </span>
+    </div>
+    <a class="public-link" href="/explore">Try another</a>
+  </aside>
+  {% include "partials/dashboard.html" %}
+</section>
+{% endif %}
+{% endblock %}

@@ -107,6 +107,23 @@ class StatsCache(Base):
     )
 
 
+class PreviewCache(Base):
+    """Cached recent-wrap preview for a public ListenBrainz username (aggregated stats only)."""
+
+    __tablename__ = "preview_cache"
+
+    username: Mapped[str] = mapped_column(String(128), primary_key=True)
+    listens_fetched: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    pages: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    range_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    range_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    payload: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (Index("ix_preview_cache_expires", "expires_at"),)
+
+
 class MediaBlob(Base):
     """Cached artwork stored in Postgres so ephemeral hosts can serve /media after deploys."""
 

@@ -54,10 +54,14 @@ def test_basic_auth_leaves_health_static_media_and_public_routes_open(
     assert auth_client.get("/healthz").status_code == 200
     assert auth_client.get("/health").status_code == 200
     assert auth_client.get("/static/css/app.css").status_code == 200
-    # 404 (not 401) proves these paths bypass Basic Auth.
+    # 404/redirects (not 401) prove these paths bypass Basic Auth.
     assert auth_client.get("/media/albums/missing.jpg").status_code == 404
-    assert auth_client.get("/explore").status_code == 404
-    assert auth_client.get("/u/someone").status_code == 404
+    explore = auth_client.get("/explore")
+    assert explore.status_code == 200
+    assert "www-authenticate" not in explore.headers
+    redirect = auth_client.get("/u", follow_redirects=False)
+    assert redirect.status_code == 303
+    assert redirect.headers["location"] == "/explore"
 
 
 def test_basic_auth_disabled_without_both_credentials(session_factory, monkeypatch) -> None:

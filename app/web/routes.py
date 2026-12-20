@@ -1,10 +1,19 @@
 from __future__ import annotations
 
+import time
+from collections import defaultdict, deque
 from pathlib import Path, PurePosixPath
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+    Response,
+)
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
@@ -13,6 +22,12 @@ from app.db import get_db
 from app.models import MediaBlob
 from app.services.cards import CARD_META, CARD_SPECS, render_card_html
 from app.services.images import attach_images, image_data_uris
+from app.services.public_preview import (
+    USERNAME_RE,
+    PreviewNotFoundError,
+    PreviewUnavailableError,
+    get_public_preview,
+)
 from app.services.stats import YearStats, get_cached_stats, stats_to_dict
 from app.web.filters import MONTHS, WEEKDAYS, register_filters
 
@@ -26,6 +41,33 @@ router = APIRouter()
 # tests use throwaway SQLite databases and bypass this cache.
 _MEDIA_CACHE: dict[str, tuple[bytes, str]] = {}
 _MEDIA_CACHE_LIMIT = 256
+
+
+class _PreviewRateLimiter:
+    """Small in-process sliding-window limiter for public preview lookups."""
+
+    def __init__(self) -> None:
+        self._hits: dict[str, deque[float]] = defaultdict(deque)
+
+    def allow(self, key: str, limit: int, window: float = 60.0) -> bool:
+        now = time.monotonic()
+        hits = self._hits[key]
+        while hits and hits[0] <= now - window:
+            hits.popleft()
+        if len(hits) >= limit:
+            return False
+        hits.append(now)
+        if len(self._hits) > 2048:
+            stale = [item for item, bucket in self._hits.items() if not bucket]
+            for item in stale[:1024]:
+                self._hits.pop(item, None)
+        return True
+
+    def reset(self) -> None:
+        self._hits.clear()
+
+
+_preview_limiter = _PreviewRateLimiter()
 
 
 def _clock_totals(stats: YearStats) -> tuple[list[int], list[int]]:
@@ -161,6 +203,106 @@ def media_file(media_path: str, db: Session = Depends(get_db)) -> Response:
             _MEDIA_CACHE.clear()
         _MEDIA_CACHE[relative] = (data, blob.content_type)
     return Response(content=data, media_type=blob.content_type, headers=headers)
+
+
+@router.get("/explore", response_class=HTMLResponse)
+def explore(request: Request) -> Response:
+    return templates.TemplateResponse(
+        request,
+        "explore.html",
+        {
+            "request": request,
+            "og_title": "Explore a recent wrap · Rewind",
+            "og_description": (
+                "Preview a public ListenBrainz user's recent listening wrap — "
+                "up to 10,000 newest listens."
+            ),
+            "invalid": request.query_params.get("invalid") == "1",
+        },
+    )
+
+
+@router.get("/u")
+def preview_redirect(user: str = Query(default="")) -> RedirectResponse:
+    username = user.strip()
+    if not username:
+        return RedirectResponse(url="/explore", status_code=303)
+    if not USERNAME_RE.fullmatch(username):
+        return RedirectResponse(url="/explore?invalid=1", status_code=303)
+    return RedirectResponse(url=f"/u/{quote(username, safe='')}", status_code=303)
+
+
+def _preview_error(
+    request: Request, message: str, status_code: int = 200, *, retry_after: int | None = None
+) -> Response:
+    response = templates.TemplateResponse(
+        request,
+        "public_preview.html",
+        {
+            "request": request,
+            "og_title": "Recent preview · Rewind",
+            "og_description": message,
+            "preview_error": message,
+            "username": request.path_params.get("username", ""),
+        },
+        status_code=status_code,
+    )
+    if retry_after is not None:
+        response.headers["Retry-After"] = str(retry_after)
+    return response
+
+
+@router.get("/u/{username}", response_class=HTMLResponse)
+def public_preview(request: Request, username: str, db: Session = Depends(get_db)) -> Response:
+    settings = get_settings()
+    if not USERNAME_RE.fullmatch(username):
+        return _preview_error(request, "That doesn't look like a ListenBrainz username.", 400)
+    forwarded = request.headers.get("x-forwarded-for", "")
+    client_ip = (
+        forwarded.split(",")[0].strip()
+        if forwarded
+        else (request.client.host if request.client else "unknown")
+    )
+    if not _preview_limiter.allow(client_ip, settings.public_preview_rate_limit):
+        return _preview_error(
+            request,
+            "Too many preview requests from this connection. Wait a minute and try again.",
+            429,
+            retry_after=60,
+        )
+    try:
+        preview = get_public_preview(db, username, settings)
+    except PreviewNotFoundError:
+        return _preview_error(
+            request,
+            f"We couldn't find a public ListenBrainz profile for “{username}”.",
+            404,
+        )
+    except PreviewUnavailableError:
+        return _preview_error(
+            request,
+            "ListenBrainz is not responding right now. Try again in a moment.",
+            503,
+        )
+    if preview.empty or preview.stats is None:
+        return _preview_error(request, f"“{username}” has no public listens to preview yet.", 200)
+    stats = preview.stats
+    context = _base_context(request, stats, username)
+    context.update(
+        {
+            "year_tabs": [],
+            "share_cards": [],
+            "preview": preview,
+            "public_preview": True,
+        }
+    )
+    context["og_title"] = f"Rewind recent preview · {preview.username}"
+    context["og_description"] = (
+        f"Recent listening preview for {preview.username}: "
+        f"{stats.total_scrobbles:,} listens in {stats.year}, top artist "
+        f"{stats.top_artist.name if stats.top_artist else '—'}."
+    )
+    return templates.TemplateResponse(request, "public_preview.html", context)
 
 
 @router.get("/healthz")

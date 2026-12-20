@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="public-shell">
+  <div class="panel public-hero">
+    <p class="eyebrow">Public preview</p>
+    <h1>Any username, a <em>recent</em> wrap</h1>
+    <p class="lede">
+      Type a public ListenBrainz username. Rewind reads their newest listens from the open API
+      and builds a quick recent wrap — no account, token or setup needed.
+    </p>
+    <form class="explore-form" action="/u" method="get">
+      <label class="sr-only" for="explore-user">ListenBrainz username</label>
+      <input
+        id="explore-user"
+        name="user"
+        type="text"
+        placeholder="ListenBrainz username"
+        autocomplete="off"
+        autocapitalize="off"
+        spellcheck="false"
+        required
+        minlength="2"
+        maxlength="60"
+        pattern="[A-Za-z0-9_.\-]{2,60}"
+      >
+      <button class="explore-submit" type="submit">Preview recent wrap</button>
+    </form>
+    {% if invalid %}
+    <p class="public-inline-error">
+      That username doesn't look right. Use letters, numbers, dots, dashes or underscores (2–60 characters).
+    </p>
+    {% endif %}
+    <p class="public-note">
+      Public profiles only · up to 10,000 newest listens (at most 10 pages) · cached for 18 hours.
+      A preview is not a complete calendar year: for that, run Rewind yourself with the
+      ListenBrainz Export API.
+    </p>
+  </div>
+</section>
+{% endblock %}
