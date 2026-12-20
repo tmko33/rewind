@@ -257,7 +257,7 @@ Notes:
   - secret `DATABASE_URL`: a hosted Postgres (Neon). GitHub-hosted runners cannot reach `localhost`.
   - secret `LISTENBRAINZ_TOKEN`: needed for `full_export=true`; never exposed to the web service.
   - repository variables `REWIND_USER` and `REWIND_TIMEZONE`.
-  - Each run applies migrations (`alembic upgrade head`) and executes `rewind refresh`: incremental sync, genre/duration batch enrichment and image refresh mirrored into `media_blobs`.
+  - Each run applies migrations (`alembic upgrade head`), retries incremental `rewind sync` up to 3 times (the public ListenBrainz endpoint can serve an anti-bot HTML challenge to datacenter IPs), then executes `rewind refresh --skip-sync` for genre/duration batch enrichment, image refresh mirrored into `media_blobs`, and the stats cache. If sync still fails, the job stays green with a warning annotation and the next run catches up.
   - Manual dispatch inputs: `full_export=true` imports the full history through the ListenBrainz Export API before refreshing; `all_durations=true` backfills every unresolved track duration (slow, resumable).
   - A `rewind-sync` concurrency group prevents overlapping runs, and the job timeout is 300 minutes.
 

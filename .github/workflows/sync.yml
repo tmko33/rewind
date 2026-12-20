@@ -45,13 +45,31 @@ jobs:
       - name: Migrate database
         run: alembic upgrade head
 
-      - name: Refresh data
+      - name: Incremental sync
+        id: sync
+        continue-on-error: true
+        env:
+          LISTENBRAINZ_TOKEN: ${{ secrets.LISTENBRAINZ_TOKEN }}
+        run: |
+          for attempt in 1 2 3; do
+            if rewind sync; then exit 0; fi
+            echo "Sync attempt ${attempt} failed."
+            if [ "$attempt" -lt 3 ]; then sleep 20; fi
+          done
+          exit 1
+
+      - name: Refresh enrichment, images and stats cache
         env:
           LISTENBRAINZ_TOKEN: ${{ secrets.LISTENBRAINZ_TOKEN }}
           FULL_EXPORT: ${{ inputs.full_export }}
           ALL_DURATIONS: ${{ inputs.all_durations }}
         run: |
-          args=()
+          args=(--skip-sync)
           if [ "$FULL_EXPORT" = "true" ]; then args+=(--full-export); fi
           if [ "$ALL_DURATIONS" = "true" ]; then args+=(--all-durations); fi
           rewind refresh "${args[@]}"
+
+      - name: Report sync warning
+        if: steps.sync.outcome == 'failure'
+        run: |
+          echo "::warning title=ListenBrainz sync failed::The public listens endpoint did not return JSON (anti-bot challenge or outage) after 3 attempts. Enrichment, images and stats cache were still refreshed; the next run will catch up."
