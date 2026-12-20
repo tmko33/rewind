@@ -133,6 +133,28 @@ def test_listenbrainz_client_paginates_with_max_ts() -> None:
     assert calls[1][1]["max_ts"] == "200"
 
 
+def test_listenbrainz_client_retries_invalid_json() -> None:
+    attempts = 0
+    sleeps: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(200, text="<html>temporarily unavailable</html>")
+        return httpx.Response(200, json={"payload": {"count": 0, "listens": []}})
+
+    client = ListenBrainzClient(
+        "https://lb.test",
+        "RewindTest/1.0",
+        transport=httpx.MockTransport(handler),
+        sleep=sleeps.append,
+    )
+    assert list(client.iter_listen_pages("user")) == []
+    assert attempts == 2
+    assert sleeps
+
+
 def test_listenbrainz_client_retries_transient_errors() -> None:
     attempts = 0
     sleeps: list[float] = []

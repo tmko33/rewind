@@ -183,7 +183,16 @@ class ListenBrainzClient:
                     f"ListenBrainz HTTP {response.status_code} for {path}: {response.text[:200]}"
                 )
 
-            return response.json()
+            try:
+                return response.json()
+            except ValueError as exc:
+                last_error = ListenBrainzError(
+                    f"ListenBrainz returned invalid JSON for {path}: {response.text[:200]}"
+                )
+                if attempt + 1 < self._max_retries:
+                    self._sleep(self._retry_delay(attempt))
+                    continue
+                raise last_error from exc
 
         raise ListenBrainzError(f"ListenBrainz request failed: {last_error}")
 
