@@ -14,7 +14,7 @@ Rewind convierte tu historial de escucha de ListenBrainz en un dashboard de “t
 | **Hosting** | Render free (Docker, Virginia) + Neon free Postgres (us-east-1) + GitHub Actions |
 | **Fuentes de datos** | ListenBrainz (listens + Export API), MusicBrainz, Deezer, iTunes Search, Cover Art Archive |
 | **Código** | [github.com/tmko33/rewind](https://github.com/tmko33/rewind) · MIT |
-| **Calidad** | 98 tests de pytest, ruff lint/format, migración Alembic + seed/smoke en PostgreSQL en CI |
+| **Calidad** | 99 tests de pytest, ruff lint/format, migración Alembic + seed/smoke en PostgreSQL en CI |
 
 ## El problema: envidia de Wrapped y un paywall
 
@@ -78,7 +78,7 @@ Un scrobble dice *qué* sonó y *cuándo*, pero no necesariamente cuánto duró 
 
 Las canciones se procesan en lotes y se marcan con `duration_checked_at`, así el backfill se puede retomar. `rewind enrich --all-durations` recorre todas las pendientes; `--retry-unresolved` revisita las que ya se habían comprobado sin éxito y activa la búsqueda de artista/grabación en MusicBrainz. El dashboard muestra **“exact for X% of scrobbles”** y la API JSON expone `duration_coverage`.
 
-En la práctica, la primera pasada completa resolvió cerca del 15 % de las reproducciones de 2026 con metadatos y MusicBrainz; el backfill multifuente y un reintento con MusicBrainz llevaron la cobertura histórica por encima del **91 %** (y 2026 a alrededor del **91 %** al terminar el reintento), con títulos japoneses y versiones alternativas concentrando la mayoría de los fallos restantes. El reintento sigue sumando: cada track resuelto se conserva, y los MBID de MusicBrainz hacen el trabajo pesado donde el título romanizado no coincide.
+En la práctica, la primera pasada completa resolvió cerca del 15 % de las reproducciones de 2026 con metadatos y MusicBrainz. El backfill multifuente y un reintento dirigido con MusicBrainz (pausado tras 480 de 1.192 canciones sin resolver al alcanzar el objetivo de cobertura) elevaron la cobertura exacta al **91,7 % histórico** y al **92,0 % en 2026**, con versiones alternativas y metadatos japoneses sin MBID concentrando la mayoría de los fallos restantes. El reintento es retomable: las canciones sin resolver conservan su marca de comprobación y `rewind enrich --all-durations --retry-unresolved` continúa donde se quedó; los MBID de MusicBrainz hacen el trabajo pesado donde el título romanizado no coincide.
 
 ## Diseño: Persona 3 Reload, no otro dashboard de Bootstrap
 
@@ -138,17 +138,17 @@ La app corre como servicio web Docker en el plan gratuito de Render en Virginia:
 - El `Dockerfile` ejecuta `alembic upgrade head` y luego uvicorn en `${PORT:-8000}`.
 - `render.yaml` es el Blueprint: health check `/healthz`, configuración de auto-deploy y variables para `DATABASE_URL`, `REWIND_USER`, `REWIND_TIMEZONE` y Basic Auth opcional.
 - Postgres vive en **Neon** (gratis, us-east-1) porque el Postgres gratuito de Render expira a los 30 días. El arte se copia a `media_blobs` para que las imágenes sobrevivan a reinicios del contenedor efímero.
-- **GitHub Actions** tiene dos workflows: CI en push/PR (servicio Postgres, migraciones, seed/smoke, 98 tests) y un sync nocturno a las 05:00 UTC (00:00 en Bogotá) que ejecuta `rewind refresh`. Los secretos (`DATABASE_URL`, `LISTENBRAINZ_TOKEN`) y variables (`REWIND_USER`, `REWIND_TIMEZONE`) mantienen las credenciales fuera del código y fuera de Render.
+- **GitHub Actions** tiene dos workflows: CI en push/PR (servicio Postgres, migraciones, seed/smoke, 99 tests) y un sync nocturno a las 05:00 UTC (00:00 en Bogotá). El job nocturno reintenta el sync incremental (la API pública de ListenBrainz a veces devuelve un desafío HTML anti-bot a IPs de datacenter) y luego siempre ejecuta `rewind refresh --skip-sync`, de modo que enriquecimiento, imágenes y caché de estadísticas se actualizan igual con una anotación de advertencia. Los secretos (`DATABASE_URL`, `LISTENBRAINZ_TOKEN`) y variables (`REWIND_USER`, `REWIND_TIMEZONE`) mantienen las credenciales fuera del código y fuera de Render.
 - `rewind refresh` es el pipeline en un comando: export completo opcional → sync incremental → géneros + lote de duraciones → imágenes → caché de estadísticas. El disparo manual permite `full_export` y `all_durations` para arranque o reparación.
 
 ## Resultados y lecciones
 
-- **Datos personales:** 87 375 scrobbles históricos (42 263 en 2026 al medir); artista top TK from Ling tosite sigure; género top rock.
-- **Cobertura de duraciones:** del 15,3 % exacto en 2026 a más del **90 %** tras el backfill multifuente y los reintentos con MusicBrainz.
+- **Datos personales:** 87 486 scrobbles históricos (45 112 en 2025 y 42 374 en 2026 al medir); artista top TK from Ling tosite sigure; género top rock.
+- **Cobertura de duraciones:** del 15,3 % exacto en 2026 al **92,0 % en 2026** y **91,7 % histórico** tras el backfill multifuente y el reintento con MusicBrainz.
 - **Velocidad:** dashboard en caliente 0,18 s; API 0,17 s; peso del arte reducido ~80 %.
 - **Compartir:** 9 plantillas; exportación PNG en navegador verificada a 1080×1080 y 1080×1920.
 - **Vista previa pública:** cualquier usuario público vía `/u/{username}`, caché 18 h, solo agregados.
-- **Ingeniería:** 98 tests, ruff limpio, migraciones en Postgres, build Docker verificado, CI verde.
+- **Ingeniería:** 99 tests, ruff limpio, migraciones en Postgres, build Docker verificado, CI verde.
 
 Lo que le diría a otro desarrollador construyendo sobre APIs musicales abiertas:
 

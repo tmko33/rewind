@@ -246,6 +246,7 @@ Notes:
 - Render free web services spin down after 15 minutes without traffic and wake in about one minute on the next request, so the first visit after an idle period can take 30–60 s. Keeping a free instance warm 24/7 would consume almost all 750 free instance hours in a 31-day month, so Rewind lets the service sleep instead; cached stats and artwork make the first page after wake-up fast.
 - The container filesystem is ephemeral, so downloaded artwork is served from `media_blobs` in Postgres when the local `data/images/` cache is gone. `rewind images` uploads referenced files automatically, so run it from CI or against the hosted `DATABASE_URL`.
 - The web service never needs `LISTENBRAINZ_TOKEN`; keep it in GitHub Actions secrets for sync/export jobs.
+- If a push does not trigger Render's auto-deploy, start a manual deploy in the dashboard or with the Render CLI: `render deploys create <service-id> --commit <sha> --confirm --wait`.
 - `rewind refresh` warms `stats_cache` after every run, so the first page view after a wake-up does not have to scan all scrobbles. If you run CLI updates manually, run `rewind refresh` (or hit the page) to refresh the cache.
 
 **Basic Auth rules:** when both `BASIC_AUTH_USERNAME` and `BASIC_AUTH_PASSWORD` are set, requests to `/`, `/api/*` and `/cards/*` require HTTP Basic credentials. Always-public paths are `/healthz`, `/health`, `/static/*`, `/media/*`, and the public preview routes `/explore`, `/u` and `/u/*`. Missing/wrong credentials get `401` with a `WWW-Authenticate: Basic` challenge. Passwords are compared in constant time; use HTTPS only (Render provides it).
@@ -294,7 +295,7 @@ app/
         ├── img/           # Persona 3 Reload hero key art
         └── fonts/         # self-hosted Barlow / Barlow Condensed (OFL)
 alembic/                   # migrations 0001_initial .. 0006_preview_cache
-tests/                     # 98 pytest tests
+tests/                     # 99 pytest tests
 ```
 
 ## Development
